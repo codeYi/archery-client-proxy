@@ -1,0 +1,21 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "ArcheryDesktop",
+  "updateRepository": "codeYi/archery-cliend-proxy",
+  "outputfilename": "ArcheryDesktop",
+  "frontend:install": "npm ci --no-fund --no-audit",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "info": {
+    "companyName": "Archery Desktop",
+    "productName": "Archery Desktop",
+    "productVersion": "0.1.0",
+    "copyright": "Archery Desktop",
+    "comments": "MySQL 只读查询客户端"
+  },
+  "author": {
+    "name": "Archery Desktop",
+    "email": ""
+  }
+}

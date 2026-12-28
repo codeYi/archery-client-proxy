@@ -1,0 +1,110 @@
+name: Desktop release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event.deleted == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: macos
+            file: ArcheryDesktop.dmg
+          - os: windows-latest
+            platform: windows
+            file: ArcheryDesktop.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.x'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 注入正式版本和更新仓库
+        run: node scripts/prepare-release.mjs "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.4'
+      - name: 构建 macOS 通用镜像
+        if: matrix.platform == 'macos'
+        run: bash scripts/package-macos.sh
+      - name: 构建 Windows x64 便携版
+        if: matrix.platform == 'windows'
+        run: node scripts/package-windows.mjs
+      - name: 验证依赖和客户端
+        run: |
+          go mod verify
+          go test -count=1 ./...
+          go vet ./...
+          npm --prefix frontend test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: build/bin/${{ matrix.file }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          path: artifacts
+      - name: 生成校验和
+        shell: bash
+        run: |
+          mv artifacts/desktop-macos/ArcheryDesktop.dmg ArcheryDesktop-macos-universal.dmg
+          mv artifacts/desktop-windows/ArcheryDesktop.exe ArcheryDesktop-windows-amd64.exe
+          test -s ArcheryDesktop-macos-universal.dmg
+          test -s ArcheryDesktop-windows-amd64.exe
+          sha256sum ArcheryDesktop-macos-universal.dmg ArcheryDesktop-windows-amd64.exe > SHA256SUMS
+      - name: 上传两个安装包和校验和，完成后发布
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          marker="<!-- desktop-release:$GITHUB_RUN_ID -->"
+          if release=$(gh release view "$tag" --json isDraft,body); then
+            if [[ "$(jq -r .isDraft <<< "$release")" != true ]]; then
+              echo "$tag 已发布，跳过重复上传。"
+              exit 0
+            fi
+            # 仅恢复本次工作流未完成的草稿，保留手工创建的发布。
+            if [[ "$(jq -r .body <<< "$release")" != *"$marker"* ]]; then
+              echo "::error::已存在同名草稿，请先核实来源。"
+              exit 1
+            fi
+          else
+            gh release create "$tag" --verify-tag --draft --title "Archery Desktop $tag" \
+              --generate-notes --notes "$marker"
+          fi
+          gh release upload "$tag" --clobber \
+            ArcheryDesktop-macos-universal.dmg ArcheryDesktop-windows-amd64.exe SHA256SUMS
+          gh release edit "$tag" --verify-tag --draft=false

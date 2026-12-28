@@ -1,0 +1,41 @@
+package main
+
+import (
+	"context"
+	"embed"
+
+	desktop "archery-desktop/internal"
+
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
+)
+
+//go:embed all:frontend/dist
+var assets embed.FS
+
+//go:embed wails.json
+var buildConfig []byte
+
+func main() {
+	app := desktop.New()
+	if err := desktop.ConfigureBuild(app, buildConfig); err != nil {
+		println("版本配置错误", err.Error())
+		return
+	}
+	err := wails.Run(&options.App{
+		Title: "Archery Desktop", Width: 1360, Height: 880, MinWidth: 1000, MinHeight: 660,
+		BackgroundColour:   &options.RGBA{R: 248, G: 250, B: 253, A: 255},
+		DragAndDrop:        &options.DragAndDrop{DisableWebViewDrop: true},
+		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "cc2d13a2-4aa1-4aef-b65a-2d271fb1dcec"},
+		AssetServer:        &assetserver.Options{Assets: assets},
+		OnStartup:          func(ctx context.Context) { desktop.Startup(app, ctx) },
+		OnShutdown:         func(context.Context) { desktop.Shutdown(app) },
+		Bind:               []interface{}{app},
+		Mac:                &mac.Options{About: &mac.AboutInfo{Title: "Archery Desktop", Message: "MySQL 只读查询客户端"}},
+	})
+	if err != nil {
+		println("启动失败", err.Error())
+	}
+}
