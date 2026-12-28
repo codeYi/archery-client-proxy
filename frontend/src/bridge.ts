@@ -27,6 +27,42 @@ export type Reply = {
   denied?: { database: string; table: string }
   queried?: { database: string; table: string }
 }
+export type SQLCheck = { line: number; column: number; message: string; change: boolean; risk: string }
+export type Change = Omit<Query, 'limit'> & { group: string; title: string; demandURL: string }
+export type ChangeReview = {
+  flow: string
+  warnings: number
+  errors: number
+  affected: number
+  advice: string
+}
+export type WorkKind = 'sql' | 'access' | 'changes'
+export type WorkAction = 'approve' | 'reject' | 'execute'
+export type WorkItem = {
+  key: string
+  title: string
+  group: string
+  owner: string
+  created: string
+  status: string
+  stage: string
+}
+export type WorkPage = { total: number; rows: WorkItem[] }
+export type WorkDetail = {
+  item: WorkItem
+  id: string
+  instance: string
+  database: string
+  sql: string
+  tables: string
+  limit: number
+  expires: string
+  flow: string
+  lastOperation: string
+  backup: string
+  canReview: boolean
+  canExecute: boolean
+}
 export type Favorite = Omit<Query, 'limit'> & { alias: string }
 export type Application = Omit<Query, 'sql'> & {
   title: string
@@ -96,6 +132,22 @@ type API = {
   Resources(instance: string, database: string, table: string): Promise<string[]>
   TableCounts(instance: string, database: string): Promise<TableCounts>
   Describe(instance: string, database: string, table: string): Promise<string>
+  CheckSQL(text: string): Promise<SQLCheck>
+  ChangeGroups(): Promise<string[]>
+  ChangeInstances(group: string): Promise<string[]>
+  ChangeDatabases(group: string, instance: string): Promise<string[]>
+  ReviewChange(req: Change): Promise<ChangeReview>
+  SubmitChange(req: Change, confirmed: boolean): Promise<string>
+  WorkPage(kind: WorkKind, page: number, countsOnly: boolean): Promise<WorkPage>
+  WorkDetail(kind: WorkKind, page: number, key: string): Promise<WorkDetail>
+  ActOnWork(
+    kind: WorkKind,
+    page: number,
+    shown: WorkDetail,
+    action: WorkAction,
+    remark: string,
+    confirmed: boolean,
+  ): Promise<void>
   Query(tab: string, req: Query): Promise<Reply>
   Release(tab: string): Promise<void>
   StartExport(tab: string, id: string, req: ExportRequest): Promise<string>

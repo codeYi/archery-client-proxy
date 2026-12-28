@@ -22,6 +22,7 @@ type Client struct {
 	mu       sync.Mutex
 	active   bool
 	requests []m.Grant
+	changes  []m.WorkDetail
 }
 
 func New() *Client { return &Client{} }
@@ -33,6 +34,7 @@ func (c *Client) Login(ctx context.Context, _, _ string) (m.Session, error) {
 		return m.Session{}, err
 	}
 	c.active = true
+	c.changes = []m.WorkDetail{sampleChange("1", m.Change{Title: "更新订单状态", Instance: instanceName, Database: "commerce", Group: groupName, SQL: "UPDATE orders SET status = 'paid' WHERE order_id = 1001;"})}
 	c.requests = []m.Grant{{
 		ApplyID:   "1",
 		DetailURL: demoBase + "queryapplydetail/1/",
@@ -67,6 +69,7 @@ func (c *Client) Logout(context.Context) error {
 	defer c.mu.Unlock()
 	c.active = false
 	c.requests = nil
+	c.changes = nil
 	return nil
 }
 

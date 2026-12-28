@@ -45,6 +45,10 @@ func parseProgress(body []byte) (flow, operation string) {
 	if err != nil {
 		return "", ""
 	}
+	return progressFromPage(page)
+}
+
+func progressFromPage(page *html.Node) (flow, operation string) {
 	for node := range page.Descendants() {
 		if node.Type != html.ElementNode {
 			continue

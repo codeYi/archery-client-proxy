@@ -60,7 +60,7 @@
 - 只有打开申请表单时才调用 `ApplicationContext`。手动进入时在本地解析当前单条语句，结果区入口则使用原始请求的实例及服务端拒绝时保留的目标。仅顶层数据查询的明确拒绝提供申请入口。查看 DDL、执行计划或普通查询报错均不触发申请流程。
 - `GroupsForInstance` 先读取页面中的可见资源组并去重，检查当前实例是否属于该账号的可读 MySQL 实例，再按组读取关联关系。最多并发 3 个组，总时间预算 5 秒。单个组失败或超时会保留已确认的候选并标记匹配不完整。只在全部核实且唯一匹配时自动选组，未提供实例时沿用手动流程。登录失效时丢弃结果。
 - `GET /queryapplylist/` 从资源组选择框读取当前账号可用的组。申请表单切换资源组时，`GroupInstances` 核实该组对用户可见，再按 `group_name`、`db_type=mysql` 和 `tag_code=can_read` 请求 `POST /group/instances/`。与 `GET /group/user_all_instances/` 返回的当前账号可读 MySQL 实例取交集并去重。提交前再核对一次，使用 `POST /group/auditors/` 和 `workflow_type=1` 检查查询审批流程配置。
-- 仅在用户确认后调用 `POST /query/applyforprivileges/`。共有字段为 `title`、`group_name`、`instance_name`、`valid_date`、`limit_num` 和 `workflow_auditors`。库级传 `priv_type=1` 与 `db_list[]`，表级传 `priv_type=2`、`db_name` 与 `table_list[]`。不提供审批操作。
+- 仅在用户确认后调用 `POST /query/applyforprivileges/`。共有字段为 `title`、`group_name`、`instance_name`、`valid_date`、`limit_num` 和 `workflow_auditors`。库级传 `priv_type=1` 与 `db_list[]`，表级传 `priv_type=2`、`db_name` 与 `table_list[]`。确认审批通过或驳回的接口见下节。
 - `POST /query/applylist/` 与 `POST /query/userprivileges/` 分别查看可见申请和当前生效权限。列表页面请求最近 100 条记录，展示服务端返回的 `user_display`。审批员和管理员可能看到组内或更大范围的记录。申请状态码 0、1、2、3 依次为待审核、审核通过、审核不通过和审核取消。
 - 确认提交后先读取最近一条申请编号。提交响应提供 `apply_id` 时直接使用该编号。标准版可能仅返回空数组，此时对照提交后最近 100 条申请记录，按新编号、申请标题、资源组、实例、库表、期限和行数匹配。若返回了登录名和权限类型也一并核对。仅当匹配唯一时返回具体工单链接。前后两次辅助读取分别限时 4 秒，不重放申请。
 - 在客户端查看审批进度时，先从当前账号可见列表核对编号，再读取同源 `GET /queryapplydetail/{apply_id}/`，只提取审批流和最近操作的文本。
@@ -68,6 +68,14 @@
 - 真实提交可能创建审批记录并发送通知。请求中断时先刷新申请列表核实，避免重复提交。模拟客户端的申请只在当前会话中有效，不会调用这些路由。
 
 参考 [申请模板](https://github.com/hhyo/Archery/blob/v1.12.0/sql/templates/queryapplylist.html)和[权限管理实现](https://github.com/hhyo/Archery/blob/v1.12.0/sql/query_privileges.py)。
+
+## SQL 变更与个人审批
+
+- 按[提交页](https://github.com/hhyo/Archery/blob/v1.12.0/sql/templates/sqlsubmit.html)从 `GET /submitsql/` 读取资源组及编号。以 `can_write` 标签按名称和编号核对用户与资源组的 MySQL 实例交集，单独读取目标库。下拉框最多复用 30 秒的会话内快照。预检和提交分别重新核对组、实例、库及 `workflow_type=2` 的审批流程。
+- [工单 API](https://github.com/hhyo/Archery/blob/v1.12.0/sql_api/api_workflow.py) 使用原会话和 CSRF。先向 `POST /api/v1/workflow/sqlcheck/` 发送 JSON，内容为 `instance_id`、`db_name` 和 `full_sql`。有错误、被判定为高危或返回异常时不能提交。确认后向 `POST /api/v1/workflow/` 发送 `workflow` 和 `sql_content`，请求备份，使用返回的 `workflow_id`。预检仅供同一会话的同一份表单提交一次。
+- 按[个人待办](https://github.com/hhyo/Archery/blob/v1.12.0/common/workflow.py)以 `workflow_type=1/2` 分别调用 `POST /workflow/list/`。角标读取两类总数，页面每次读取 20 条。变更记录来自 `POST /sqlworkflow_list/`，该列表可包含组内其他人的工单。
+- 详情先重新核对列表。按[待办路由](https://github.com/hhyo/Archery/blob/v1.12.0/sql/views.py)读取 `GET /workflow/{audit_id}/` 返回的同源 302，仅提取预期详情路径中正整数业务编号，使用原站点前缀构造详情请求。SQL 从详情模板读取完整原文，权限从申请记录核实完整范围。操作前再次验证内容、审批节点、状态和对应表单。
+- [SQL 审批与执行](https://github.com/hhyo/Archery/blob/v1.12.0/sql/sql_workflow.py)使用 `POST /passed/`、`POST /cancel/` 和 `POST /execute/`。只在已审核通过、拥有执行权限并另行确认时提交 `mode=auto`。[查询权限审批](https://github.com/hhyo/Archery/blob/v1.12.0/sql/query_privileges.py)使用 `POST /query/privaudit/` 和状态 1 或 2。仅将跳回对应业务编号详情的同源 302 作为受理回执。客户端不自动重放，也不执行响应中的脚本。
 
 ## 运行与验证
 

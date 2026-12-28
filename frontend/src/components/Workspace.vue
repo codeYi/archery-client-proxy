@@ -2,6 +2,9 @@
 import { shallowRef, ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import {
   Terminal,
+  Bell,
+  FilePenLine,
+  ClipboardList,
   History,
   ShieldCheck,
   LogOut,
@@ -26,10 +29,21 @@ import {
   Shield,
   HardDrive,
 } from '@lucide/vue'
-import { api, message, type Connection, type Favorite, type Query } from '../bridge'
+import {
+  api,
+  message,
+  type Connection,
+  type Favorite,
+  type Query,
+  type WorkKind,
+  type SQLCheck,
+} from '../bridge'
 import { useDescriptions } from '../stores/descriptions'
 import { useCatalog, quote } from '../stores/catalog'
 import { applicationSource, useTabs, type Tab, type ApplicationSource } from '../stores/tabs'
+import ChangeDialog from './ChangeDialog.vue'
+import WorkPanel from './WorkPanel.vue'
+import { useApprovals } from '../stores/approvals'
 import QueryEditor from './QueryEditor.vue'
 import DeveloperMode from './DeveloperMode.vue'
 import UpdateButton from './UpdateButton.vue'
@@ -100,6 +114,8 @@ const hiddenDatabase = computed(() => tab.value.database && !list().includes(tab
 const { tasks, active, poll, cancelTask, openFolder } = useExports(notify)
 const panel = ref<
   | ''
+  | 'change'
+  | 'work'
   | 'history'
   | 'access'
   | 'structure'
@@ -112,6 +128,37 @@ const panel = ref<
   | 'clear'
   | 'remove'
 >('')
+const { counts, total: pendingCount, error: approvalError, refresh: refreshApprovals } = useApprovals()
+const workStart = ref<WorkKind>('sql')
+const submitted = ref('')
+const changeSource = shallowRef<Pick<Query, 'instance' | 'database' | 'sql'> & { risk: string }>()
+const checked = ref<SQLCheck>()
+const checking = ref(false)
+const approvalTitle = computed(() =>
+  approvalError.value
+    ? '审批提醒刷新失败，点击重试 · ' + approvalError.value
+    : '待我审批 ' + pendingCount.value + ' 条 · 查看审批与变更',
+)
+let counted = false
+watch(counts, (next, previous) => {
+  if (counted && (next.sql > previous.sql || next.access > previous.access) && !blocked.value)
+    notify('有新的审批待办，可点击右上角铃铛查看')
+  counted = true
+})
+function openWork(kind?: WorkKind, id = '') {
+  workStart.value = kind ?? (!counts.value.sql && counts.value.access ? 'access' : 'sql')
+  submitted.value = id
+  panel.value = 'work'
+  void refreshApprovals(true)
+}
+function newChange() {
+  panel.value = ''
+  const t = add(instance.value, tab.value.database)
+  if (!t) return
+  t.name = 'SQL 变更'
+  nextTick(() => editor.value?.focus())
+  notify('输入一条写入或表结构变更语句，点击运行或按 ' + shortcut + ' 发起工单')
+}
 const countsDB = ref('')
 function showCounts(database: string) {
   countsDB.value = database
@@ -161,6 +208,15 @@ const loadedFields = computed(() =>
 )
 // Monaco 请求补全时再汇总字段，避免每次展开表都扫描整个库。
 const completionFields = () => loadedFields.value
+function loadColumns(table: string) {
+  if (
+    !tab.value.database ||
+    tab.value.instance !== instance.value ||
+    !list(tab.value.database).includes(table)
+  )
+    return Promise.resolve([])
+  return catalog.fetch(tab.value.database, table)
+}
 const populated = computed(() =>
   Boolean(tab.value.sql.trim() || tab.value.busy || tab.value.response || tab.value.favorite),
 )
@@ -324,19 +380,40 @@ watch(selected, async () => {
   await catalog.fetch()
   if (tab.value === t && t.database && list().includes(t.database)) await expand(t.database, '', true)
 })
-function execute(action: 'run' | 'csv') {
-  if (blocked.value || !tab.value.id) return
+async function execute(action: 'run' | 'csv') {
+  if (blocked.value || !tab.value.id || checking.value) return
+  const original = tab.value
+  const { instance, database, sql: text } = original
+  checking.value = true
   try {
     const sql = editor.value?.statement()
     if (!sql) return notify('请输入一条完整 SQL')
+    const check = await api().CheckSQL(sql)
+    if (
+      blocked.value ||
+      tab.value !== original ||
+      original.sql !== text ||
+      original.instance !== instance ||
+      original.database !== database
+    )
+      return
+    if (check.message)
+      return notify('当前语句第 ' + check.line + ' 行，第 ' + check.column + ' 列 · ' + check.message)
+    if (check.change) {
+      if (action === 'csv') return notify('变更语句不能导出，请运行只读查询')
+      changeSource.value = { instance, database, sql, risk: check.risk }
+      panel.value = 'change'
+      return
+    }
     if (action === 'run') return run(sql)
-    const { instance, database } = tab.value
     if (!instance || !database) return notify('请先选择实例和数据库')
     // 固定当前语句及查询目标，不传递网格选择和工作台的预览行数。
     csvQuery.value = { instance, database, sql, limit: 0 }
     panel.value = 'csv'
   } catch (e) {
     notify(message(e))
+  } finally {
+    checking.value = false
   }
 }
 function format() {
@@ -460,7 +537,8 @@ function key(e: KeyboardEvent) {
   if (e.key === 'Escape' && !saving.value && !leaving.value) {
     if (closeTarget.value) closing.cancel()
     else if (toSave.value) toSave.value = undefined
-    else if (!['access', 'export', 'csv', 'preferences'].includes(panel.value)) panel.value = ''
+    else if (!['access', 'export', 'csv', 'preferences', 'work', 'change'].includes(panel.value))
+      panel.value = ''
     else return
   }
 }
@@ -505,6 +583,17 @@ onBeforeUnmount(() => {
         @click="clearCache"
       >
         <Eraser /><span>清空缓存</span>
+      </button>
+      <button
+        class="icon approvals"
+        :title="approvalTitle"
+        :aria-label="approvalTitle"
+        @click="openWork()"
+      >
+        <Bell />
+        <sup v-if="approvalError || pendingCount" :class="{ stale: approvalError }" aria-live="polite">{{
+          approvalError ? '!' : pendingCount > 99 ? '99+' : pendingCount
+        }}</sup>
       </button>
       <div class="avatar">
         {{ (connection.displayName || connection.user).slice(0, 1).toUpperCase() }}
@@ -568,18 +657,25 @@ onBeforeUnmount(() => {
             <button
               v-else
               class="primary run"
-              :title="'运行选中或当前语句 · ' + shortcut"
+              :disabled="checking"
+              :title="'运行当前或选中语句，写入将打开发起变更表单 · ' + shortcut"
               @click="execute('run')"
             >
-              <Play fill="currentColor" />运行<small>{{ shortcut }}</small>
+              <FilePenLine v-if="checked?.change" /><Play v-else fill="currentColor" />{{
+                checked?.change ? '发起变更' : '运行'
+              }}<small>{{ shortcut }}</small>
+            </button>
+            <button class="ghost" title="查看变更记录或新建 SQL 变更" @click="openWork('changes')">
+              <ClipboardList />变更工单
             </button>
             <button
               class="ghost csv-export"
+              aria-label="后台导出 CSV"
               :disabled="!tab.sql.trim() || !tab.instance || !tab.database"
               title="按选中或当前语句分批查询，直接写入 CSV"
               @click="execute('csv')"
             >
-              <FileDown />后台导出 CSV
+              <FileDown /><span>后台导出 CSV</span>
             </button>
             <div class="select-box db-choice" :class="{ retained: hiddenDatabase }">
               <Database /><select
@@ -639,6 +735,8 @@ onBeforeUnmount(() => {
               :databases="list()"
               :tables="list(tab.database)"
               :columns="completionFields"
+              :load-columns="loadColumns"
+              @checked="checked = $event"
               :activeDatabase="tab.database"
               @run="execute('run')"
             />
@@ -669,7 +767,9 @@ onBeforeUnmount(() => {
         v-if="tab.response && tab.ranSQL.trim().replace(/;$/, '') !== tab.sql.trim().replace(/;$/, '')"
         >显示上次执行结果</span
       >
-      <span><Shield />只读查询</span><span>MySQL</span><span>UTF-8</span>
+      <span v-if="tab.id && checked && !checked.message"
+        ><Shield />{{ checked.change ? '写入走变更工单' : '语法检查通过' }}</span
+      ><span>MySQL</span><span>UTF-8</span>
       <UpdateButton :disabled="blocked" />
       <DeveloperMode
         :enabled="watermark"
@@ -706,7 +806,26 @@ onBeforeUnmount(() => {
       @save="saveAndKeep"
       @close="closing.confirm"
     />
+    <ChangeDialog
+      v-if="panel === 'change' && changeSource"
+      :demo="connection.demo"
+      :source="changeSource"
+      @submitted="openWork('changes', $event)"
+      @records="openWork('changes')"
+      @close="panel = ''"
+    />
+    <WorkPanel
+      v-if="panel === 'work'"
+      :demo="connection.demo"
+      :start="workStart"
+      :counts="counts"
+      :submitted="submitted"
+      @close="panel = ''"
+      @refresh="refreshApprovals(true)"
+      @new-change="newChange"
+    />
     <AccessPanel
+      @submitted="refreshApprovals(true)"
       v-if="panel === 'access' && application"
       :demo="connection.demo"
       v-bind="application"

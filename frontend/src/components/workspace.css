@@ -613,3 +613,65 @@
     width: clamp(190px, 16vw, 265px);
   }
 }
+
+.work-sql {
+  font:
+    13px/1.7 'SFMono-Regular',
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: 35vh;
+  user-select: text;
+  -webkit-user-select: text;
+  background: #f5f8fc;
+  border: 1px solid #e3eaf4;
+  border-radius: 7px;
+  color: #244065;
+  padding: 12px 14px;
+}
+.approvals {
+  position: relative;
+  min-width: 32px;
+  height: 32px;
+}
+.approvals svg {
+  width: 19px;
+  height: 19px;
+}
+.approvals sup {
+  position: absolute;
+  top: -3px;
+  left: 16px;
+  background: #d63746;
+  min-width: 18px;
+  line-height: 14px;
+  font-size: 10px;
+  padding: 0 4px;
+  color: white;
+  border: 2px solid white;
+  border-radius: 12px;
+}
+.approvals sup.stale {
+  background: #b9750f;
+}
+@media (max-width: 1240px) {
+  .top .cache-clear span {
+    display: none;
+  }
+}
+@container (max-width: 940px) {
+  .tools .flat span {
+    display: none;
+  }
+  .tools .flat {
+    min-width: 30px;
+    padding: 0 5px;
+  }
+}
+@container (max-width: 780px) {
+  .csv-export span {
+    display: none;
+  }
+}

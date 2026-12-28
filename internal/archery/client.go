@@ -59,6 +59,7 @@ type session struct {
 	lifetime context.Context
 	cancel   context.CancelFunc
 
+	changes      atomic.Pointer[changeCatalog]
 	instances    atomic.Pointer[instanceSet]
 	instanceMu   sync.Mutex
 	instanceCall *instanceRefresh
@@ -136,6 +137,11 @@ func (s *session) cookie(u *url.URL, name string) string {
 
 // 仅接受包内固定路由，参数均通过 url.Values 编码。禁止自动重放任何表单。
 func (s *session) request(ctx context.Context, method, route string, params url.Values) ([]byte, error) {
+	return s.send(ctx, method, route, params, nil, "")
+}
+
+// redirectKind 只供工单使用，仅解析指定同源详情路径中的编号，不跟随跳转。
+func (s *session) send(ctx context.Context, method, route string, params url.Values, payload []byte, redirectKind string) ([]byte, error) {
 	if s == nil {
 		return nil, m.ErrExpired
 	}
@@ -155,7 +161,9 @@ func (s *session) request(ctx context.Context, method, route string, params url.
 	u := s.base
 	u.Path += route
 	var body io.Reader
-	if method == http.MethodPost {
+	if payload != nil {
+		body = bytes.NewReader(payload)
+	} else if method == http.MethodPost {
 		body = strings.NewReader(params.Encode())
 	} else {
 		u.RawQuery = params.Encode()
@@ -173,6 +181,9 @@ func (s *session) request(ctx context.Context, method, route string, params url.
 			return nil, errors.New("缺少 CSRF 信息，请重新登录")
 		}
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+		if payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
 		req.Header.Set("X-CSRFToken", token)
 		req.Header.Set("X-Requested-With", "XMLHttpRequest")
 		req.Header.Set("Origin", u.Scheme+"://"+u.Host)
@@ -201,6 +212,16 @@ func (s *session) request(ctx context.Context, method, route string, params url.
 			}
 			return nil, m.ErrExpired
 		}
+		if redirectKind != "" && e == nil && resp.StatusCode == http.StatusFound &&
+			strings.EqualFold(to.Host, u.Host) && to.Scheme == u.Scheme && to.User == nil &&
+			to.RawQuery == "" && to.Fragment == "" && to.RawPath == "" {
+			for _, prefix := range []string{s.base.Path + redirectKind, "/" + redirectKind} {
+				id := strings.TrimSuffix(strings.TrimPrefix(to.Path, prefix), "/")
+				if validID(id) && to.Path == prefix+id+"/" {
+					return []byte(id), nil
+				}
+			}
+		}
 		return nil, errors.New("服务返回了未预期的重定向，请填写最终站点地址")
 	case resp.StatusCode == 401:
 		return nil, m.ErrExpired
@@ -208,7 +229,9 @@ func (s *session) request(ctx context.Context, method, route string, params url.
 		return nil, errForbidden
 	case resp.StatusCode == 429:
 		return nil, errors.New("请求过于频繁，请稍后再试")
-	case resp.StatusCode != 200:
+	case payload != nil && resp.StatusCode == http.StatusBadRequest:
+		return nil, errors.New("Archery 校验失败，请检查 SQL、目标库、工单信息及审批配置")
+	case resp.StatusCode != 200 && !(route == "api/v1/workflow/" && resp.StatusCode == http.StatusCreated):
 		return nil, fmt.Errorf("Archery 请求失败（HTTP %d）", resp.StatusCode)
 	}
 	if resp.ContentLength > limit {
@@ -244,6 +267,9 @@ func (s *session) request(ctx context.Context, method, route string, params url.
 	b = bytes.TrimSpace(b)
 	if route != "login/" && route != "logout/" && bytes.HasPrefix(b, []byte("<")) && isLoginPage(b) {
 		return nil, m.ErrExpired
+	}
+	if redirectKind != "" {
+		return nil, errors.New("Archery 未确认操作，请刷新工单核对状态、权限和执行时间")
 	}
 	return b, nil
 }

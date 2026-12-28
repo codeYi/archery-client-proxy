@@ -33,7 +33,7 @@ func main() {
 		OnStartup:          func(ctx context.Context) { desktop.Startup(app, ctx) },
 		OnShutdown:         func(context.Context) { desktop.Shutdown(app) },
 		Bind:               []interface{}{app},
-		Mac:                &mac.Options{About: &mac.AboutInfo{Title: "Archery Desktop", Message: "MySQL 只读查询客户端"}},
+		Mac:                &mac.Options{About: &mac.AboutInfo{Title: "Archery Desktop", Message: "MySQL 查询、变更与审批客户端"}},
 	})
 	if err != nil {
 		println("启动失败", err.Error())

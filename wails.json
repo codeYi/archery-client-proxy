@@ -11,9 +11,9 @@
   "info": {
     "companyName": "Archery Desktop",
     "productName": "Archery Desktop",
-    "productVersion": "0.1.0",
+    "productVersion": "0.2.0",
     "copyright": "Archery Desktop",
-    "comments": "MySQL 只读查询客户端"
+    "comments": "MySQL 查询、变更与审批客户端"
   },
   "author": {
     "name": "Archery Desktop",

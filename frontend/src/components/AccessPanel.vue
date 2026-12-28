@@ -12,7 +12,7 @@ const props = defineProps<{
   denied: boolean
   startOnForm: boolean
 }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; submitted: [] }>()
 const sections = ['申请权限', '申请记录', '已有权限']
 const mode = ref(props.startOnForm ? 0 : 1),
   reading = ref(false),
@@ -114,6 +114,7 @@ async function submit() {
       { ...req, title: req.title.trim(), table: scope.value === 'db' ? '' : req.table },
       true,
     )
+    emit('submitted')
     // 回执仅取自本次提交。记录列表可能包含其他用户的申请，不能用第一条推断详情。
     receipt.value = result ?? { detailURL: '', listURL: '' }
     req.title = ''

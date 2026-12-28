@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { editor, IDisposable } from 'monaco-editor'
 import { format as formatSql } from 'sql-formatter'
+import { api, type SQLCheck } from '../bridge'
 import { sqlStatement } from './sqlStatement'
 
 const props = defineProps<{
@@ -10,17 +11,20 @@ const props = defineProps<{
   databases: string[]
   tables: string[]
   columns: () => string[]
+  loadColumns: (table: string) => Promise<string[]>
   activeDatabase: string
 }>()
 const emit = defineEmits<{
   'update:modelValue': [text: string]
   run: []
+  checked: [check?: SQLCheck]
 }>()
 
 const host = ref<HTMLDivElement>()
 const fallback = ref<HTMLTextAreaElement>()
 const ready = ref(false)
 const warning = ref('')
+const syntax = ref<SQLCheck>()
 let disposed = false
 let engine: typeof import('./monacoSql') | undefined
 let pane: editor.IStandaloneCodeEditor | undefined
@@ -55,6 +59,43 @@ function syncTab() {
 }
 
 watch([() => props.tabId, () => props.modelValue], syncTab)
+
+// 旧标签、旧输入的异步结果不能覆盖当前标记。只调用 Go 本地解析器。
+watch(
+  [() => props.tabId, () => props.modelValue, ready],
+  ([id, text], _, cleanup) => {
+    syntax.value = undefined
+    emit('checked')
+    const model = pane?.getModel()
+    if (model) engine?.markSyntax(model)
+    if (!text.trim()) return
+    let active = true
+    const timer = setTimeout(async () => {
+      try {
+        const result = await api().CheckSQL(text)
+        if (!active || disposed || props.tabId !== id || props.modelValue !== text) return
+        emit('checked', result)
+        if (result.message) syntax.value = result
+        if (model && model === pane?.getModel()) engine?.markSyntax(model, result)
+      } catch {
+        if (active && !disposed) warning.value = '本地语法校验不可用'
+      }
+    }, 380)
+    cleanup(() => {
+      active = false
+      clearTimeout(timer)
+    })
+  },
+  { immediate: true },
+)
+
+function locate() {
+  const issue = syntax.value
+  if (!issue) return
+  pane?.setPosition({ lineNumber: issue.line, column: issue.column })
+  pane?.revealLineInCenterIfOutsideViewport(issue.line)
+  focus()
+}
 
 function disposeTab(id: string) {
   if (id === currentId) {
@@ -205,6 +246,15 @@ defineExpose({ statement, insert, focus, format, disposeTab })
       @keydown.meta.enter.prevent="emit('run')"
       @keydown.alt.shift.f.prevent="formatShortcut"
     />
+    <button
+      v-if="syntax && !warning"
+      class="editor-hint syntax"
+      role="status"
+      :title="syntax.message"
+      @click="locate"
+    >
+      第 {{ syntax.line }} 行，第 {{ syntax.column }} 列 · {{ syntax.message }}
+    </button>
     <button v-if="warning" type="button" class="editor-hint" @click="warning = ''">
       {{ warning }}　×
     </button>
@@ -251,5 +301,14 @@ textarea {
   color: #785414;
   font-size: 12px;
   cursor: pointer;
+}
+.editor-hint.syntax {
+  color: #ac3636;
+  background: #fff4f3;
+  border-color: #f6c9c6;
+  max-width: 80%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

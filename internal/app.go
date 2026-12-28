@@ -18,6 +18,7 @@ import (
 )
 
 type connection struct {
+	prepared      *preparedChange
 	ctx           context.Context
 	cancel        context.CancelFunc
 	api           service
@@ -76,7 +77,7 @@ func Shutdown(a *App) {
 
 func (a *App) Login(server, user, password string, confirmedReadOnly bool) (m.Session, error) {
 	if !confirmedReadOnly {
-		return m.Session{}, errors.New("连接前请确认目标实例使用只读数据库账号")
+		return m.Session{}, errors.New("连接前请确认查询实例使用只读数据库账号")
 	}
 	api, e := archery.NewWithVersion(strings.TrimSpace(server), a.updates.build.Version)
 	if e != nil {
@@ -289,7 +290,7 @@ func (a *App) QueryAccess() (m.AccessSnapshot, error) {
 	})
 }
 
-// Apply 是唯一创建远端业务申请的入口。只有表单二次确认调用，不自动重试。
+// Apply 是创建远端查询权限申请的入口。只有表单二次确认调用，不自动重试。
 func (a *App) Apply(req m.Application, confirmed bool) (m.ApplicationReceipt, error) {
 	if !confirmed {
 		return m.ApplicationReceipt{}, errors.New("请确认申请范围")

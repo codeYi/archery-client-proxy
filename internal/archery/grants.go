@@ -118,7 +118,7 @@ func (s *session) checkGroup(ctx context.Context, group, target string) (string,
 	return flow.Auditors, nil
 }
 
-// Apply 是唯一创建业务申请的接口，提交前必须由用户明确确认；审批由 Archery 负责。
+// Apply 是创建查询权限申请的接口，提交前必须由用户明确确认；审批由 Archery 负责。
 func (c *Client) Apply(ctx context.Context, req m.Application) (m.ApplicationReceipt, error) {
 	if req.Group == "" || req.Instance == "" || req.Database == "" || strings.TrimSpace(req.Title) == "" || req.Limit <= 0 {
 		return m.ApplicationReceipt{}, errors.New("请填写完整申请资料，申请行数须为正整数")

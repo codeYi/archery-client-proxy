@@ -215,8 +215,8 @@ async function back() {
             />
           </g>
         </svg>
-        <h1>MySQL 查询工作台</h1>
-        <p>浏览表结构，编写 SQL，导出查询结果。</p>
+        <h1>MySQL 工作台</h1>
+        <p>查询数据，提交 SQL 变更，处理审批。</p>
       </div>
       <div class="login-version">
         <small>ARCHERY DESKTOP　/　v{{ version }}</small>
@@ -226,7 +226,7 @@ async function back() {
     <section class="entry">
       <form @submit.prevent="login()">
         <h2>{{ otp?.setupTOTP ? '绑定身份验证器' : otp ? '两步验证' : '登录 Archery' }}</h2>
-        <p v-if="!otp">使用 Archery 本地账号连接查询服务。</p>
+        <p v-if="!otp">使用 Archery 本地账号登录。</p>
         <p v-else-if="otp.setupTOTP">用身份验证器扫描二维码，输入为 {{ otp.user }} 生成的 6 位验证码。</p>
         <p v-else-if="method === 'sms'" role="status">
           {{ resendSeconds ? '验证码已发送，请在 5 分钟内输入。' : '点击发送验证码，短信将发送到已绑定的手机。' }}
@@ -274,8 +274,7 @@ async function back() {
                 </button></div
             ></label>
             <label class="check"
-              ><input v-model="readOnly" type="checkbox" required />已确认目标 MySQL
-              实例使用只读账号</label
+              ><input v-model="readOnly" type="checkbox" required />已确认查询实例使用只读账号，写入走变更工单</label
             >
           </template>
           <template v-else>
