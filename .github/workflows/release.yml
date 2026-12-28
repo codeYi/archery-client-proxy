@@ -1,6 +1,12 @@
 name: Desktop release
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '已存在的正式标签，例如 v0.1.0'
+        type: string
+        required: true
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
@@ -8,13 +14,16 @@ on:
 permissions:
   contents: read
 
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
 concurrency:
-  group: desktop-release-${{ github.ref }}
+  group: desktop-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.event.deleted == false
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -40,7 +50,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: 注入正式版本和更新仓库
-        run: node scripts/prepare-release.mjs "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
+        run: node scripts/prepare-release.mjs "$RELEASE_TAG" "$GITHUB_REPOSITORY"
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.4'
@@ -89,7 +99,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag="$GITHUB_REF_NAME"
+          tag="$RELEASE_TAG"
           marker="<!-- desktop-release:$GITHUB_RUN_ID -->"
           if release=$(gh release view "$tag" --json isDraft,body); then
             if [[ "$(jq -r .isDraft <<< "$release")" != true ]]; then

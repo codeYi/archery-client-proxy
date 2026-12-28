@@ -166,6 +166,8 @@ git tag v0.1.1
 git push origin v0.1.1
 ```
 
+如果已有标签缺少发布任务，可在 GitHub Actions 的 **Desktop release** 中选择 **Run workflow**，选择 `main` 并填入现有标签。构建任务会检出标签所指的源码，已公开的同名版本会跳过上传。
+
 `.github/workflows/release.yml` 读取标签和仓库名，在临时检出目录同步 Wails 与前端版本号。Windows 和 macOS 任务都完成构建与测试后，发布任务上传 EXE、DMG 和 `SHA256SUMS`，然后公开 Release。每段版本号取值 0–65535，避免前导零。发布仓库需允许 Actions 运行和写入 Releases。参见 [GitHub 标签接口](https://docs.github.com/en/rest/repos/repos#list-repository-tags) 和 [Release 接口](https://docs.github.com/en/rest/releases/releases#get-a-release-by-tag-name)。
 
 ## 源码分析
