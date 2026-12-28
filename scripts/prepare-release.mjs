@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 
 // 仅在每个发布任务的临时检出目录中执行。
-const [tag, repository] = process.argv.slice(2)
+const [tag, repository, repositoryId] = process.argv.slice(2)
 const version = tag?.slice(1)
 if (!/^v(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){2}$/.test(tag) ||
     version.split('.').some(part => Number(part) > 65535)) {
@@ -16,8 +16,12 @@ const paths = ['wails.json', 'frontend/package.json', 'frontend/package-lock.jso
 const files = paths.map(path => new URL('../' + path, import.meta.url))
 const documents = files.map(file => JSON.parse(readFileSync(file, 'utf8')))
 const [wails, frontend, lock] = documents
+if (!/^[1-9]\d*$/.test(repositoryId) || !Number.isSafeInteger(Number(repositoryId))) {
+  throw new Error('需要有效的 GitHub 仓库 ID。')
+}
 wails.info.productVersion = version
 wails.updateRepository = repository
+wails.updateRepositoryId = Number(repositoryId)
 frontend.version = version
 lock.version = version
 lock.packages[''].version = version

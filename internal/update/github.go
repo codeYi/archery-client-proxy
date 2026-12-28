@@ -18,8 +18,9 @@ import (
 )
 
 type Build struct {
-	Version    string `json:"version"`
-	Repository string `json:"repository"`
+	Version      string `json:"version"`
+	Repository   string `json:"repository"`
+	RepositoryID uint64 `json:"-"`
 }
 
 type Result struct {
@@ -63,13 +64,17 @@ func versionCode(tag string) (uint64, bool) {
 
 func ParseBuild(data []byte) (Build, error) {
 	var config struct {
-		Info             struct{ ProductVersion string } `json:"info"`
-		UpdateRepository string                          `json:"updateRepository"`
+		Info               struct{ ProductVersion string } `json:"info"`
+		UpdateRepository   string                          `json:"updateRepository"`
+		UpdateRepositoryID uint64                          `json:"updateRepositoryId"`
 	}
 	if json.Unmarshal(data, &config) != nil {
 		return Build{}, errors.New("无法解析 wails.json")
 	}
-	b := Build{Version: config.Info.ProductVersion, Repository: config.UpdateRepository}
+	b := Build{Version: config.Info.ProductVersion, Repository: config.UpdateRepository, RepositoryID: config.UpdateRepositoryID}
+	if b.RepositoryID != 0 && b.Repository == "" {
+		return Build{}, errors.New("缺少 GitHub 仓库名")
+	}
 	if _, ok := versionCode("v" + b.Version); !ok || (b.Repository != "" && !validRepo(b.Repository)) {
 		return Build{}, errors.New("请检查版本号和 GitHub 更新仓库")
 	}
@@ -184,6 +189,10 @@ func (b Build) check(ctx context.Context, repo, file string) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	api := "https://api.github.com/repos/" + repo
+	// GitHub 更名后会重定向旧的名称。用稳定 ID 固定来源，避免旧名被其他仓库复用。
+	if b.RepositoryID != 0 {
+		api = "https://api.github.com/repositories/" + strconv.FormatUint(b.RepositoryID, 10)
+	}
 	tags, err := newerTags(ctx, api, current)
 	if err != nil {
 		return Result{}, err
@@ -204,6 +213,7 @@ func (b Build) check(ctx context.Context, repo, file string) (Result, error) {
 		}
 		var release struct {
 			Tag               string `json:"tag_name"`
+			HTMLURL           string `json:"html_url"`
 			Draft, Prerelease bool
 			Assets            []struct {
 				Name, State, Digest string
@@ -215,6 +225,14 @@ func (b Build) check(ctx context.Context, repo, file string) (Result, error) {
 		}
 		if release.Draft || release.Prerelease {
 			continue
+		}
+		if b.RepositoryID != 0 {
+			path, onGitHub := strings.CutPrefix(release.HTMLURL, "https://github.com/")
+			canonical, exactTag := strings.CutSuffix(path, "/releases/tag/"+tag.Name)
+			if !onGitHub || !exactTag || !validRepo(canonical) {
+				return Result{}, errInvalid
+			}
+			candidate.repository = canonical
 		}
 		var sums bool
 		for _, a := range release.Assets {

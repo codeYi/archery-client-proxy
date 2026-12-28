@@ -1,7 +1,8 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
   "name": "ArcheryDesktop",
-  "updateRepository": "codeYi/archery-cliend-proxy",
+  "updateRepository": "codeYi/archery-client-proxy",
+  "updateRepositoryId": 1514705866,
   "outputfilename": "ArcheryDesktop",
   "frontend:install": "npm ci --no-fund --no-audit",
   "frontend:build": "npm run build",

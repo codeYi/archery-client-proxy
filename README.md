@@ -4,7 +4,7 @@
 
 ## 快速体验
 
-从 [GitHub Releases](https://github.com/codeYi/archery-cliend-proxy/releases) 获取对应平台的文件。
+从 [GitHub Releases](https://github.com/codeYi/archery-client-proxy/releases) 获取对应平台的文件。
 
 - **macOS** 打开 `ArcheryDesktop-macos-universal.dmg`，将应用拖到“应用程序”。支持 Apple 芯片和 Intel。默认构建采用本机临时签名，未做 Apple 公证。
 - **Windows x64** 运行 `ArcheryDesktop-windows-amd64.exe` 便携版。默认构建未签名。若缺少 WebView2，程序会提示联网安装运行时。
@@ -153,7 +153,7 @@ ORDER BY order_id DESC;
 
 ## 版本更新与发布
 
-发布构建默认从 `wails.json` 内嵌的 GitHub 仓库检查更新。客户端启动时和运行期间每 6 小时自动检查一次。在登录页或工作台点击 **检查更新** 可立即重试。检查失败时，登录和查询照常使用。更新请求独立访问 GitHub 公开 API，不附带 Archery 的地址、账号、Cookie 或 SQL。
+发布构建从 `wails.json` 读取 GitHub 仓库名和固定的仓库 ID。客户端按 ID 查找标签和发布记录，使用 GitHub 返回的当前仓库名下载附件，支持仓库更名。客户端启动时和运行期间每 6 小时自动检查一次。在登录页或工作台点击 **检查更新** 可立即重试。检查失败时，登录和查询照常使用。更新请求独立访问 GitHub 公开 API，不附带 Archery 的地址、账号、Cookie 或 SQL。
 
 客户端按数值比较 `vX.Y.Z` 正式标签，跳过预发布版本、草稿和较旧版本。只有标签、尚无适用附件时会显示待发布状态，10 分钟后再查。每次最多核对 10 页标签、10 个新版本。GitHub 限流或不可达时请稍后重试。
 

@@ -93,6 +93,27 @@ func TestBuildIdentity(t *testing.T) {
 	}
 }
 
+func TestRenamedRepositoryUsesPinnedID(t *testing.T) {
+	build, err := ParseBuild([]byte(`{"info":{"productVersion":"0.1.0"},"updateRepository":"team/old","updateRepositoryId":1234}`))
+	if err != nil || build.RepositoryID != 1234 {
+		t.Fatal("missing repository ID", err)
+	}
+	const api = "https://api.github.com/repositories/1234"
+	const release = `{"tag_name":"v0.1.1","html_url":"https://github.com/team/new/releases/tag/v0.1.1","assets":[
+		{"name":"SHA256SUMS","size":200,"state":"uploaded"},
+		{"name":"ArcheryDesktop-macos-universal.dmg","size":1234,"state":"uploaded"}]}`
+	tags := reply{api + "/tags?per_page=100&page=1", 200, `[{"name":"v0.1.1"}]`}
+	mockGitHub(t, tags, reply{api + "/releases/tags/v0.1.1", 200, release},
+		tags, reply{api + "/releases/tags/v0.1.1", 200, strings.Replace(release, "github.com/", "other.example/", 1)})
+	result, err := build.check(t.Context(), build.Repository, macFile)
+	if err != nil || !result.Ready || result.repository != "team/new" {
+		t.Fatalf("renamed repository: %+v %v", result, err)
+	}
+	if _, err = build.check(t.Context(), build.Repository, macFile); !errors.Is(err, errInvalid) {
+		t.Fatal("accepted non-GitHub URL", err)
+	}
+}
+
 func TestPlatformFile(t *testing.T) {
 	for _, test := range []struct{ os, arch, file string }{
 		{"darwin", "amd64", macFile}, {"darwin", "arm64", macFile},
