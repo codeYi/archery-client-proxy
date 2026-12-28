@@ -5,6 +5,8 @@ import SignIn from './SignIn.vue'
 
 it('登录页直接显示 Archery 表单，不提供其他连接方式', async () => {
   const html = await renderToString(h(SignIn, { address: '', username: '', notice: '' }))
+  // public 内的图标由应用提供，不能让测试运行器按 Windows 文件路径加载。
+  expect(html).toContain('src="/mark.svg"')
   expect(html).toContain('登录 Archery')
   expect(html).toContain('服务地址')
   expect(html).toContain('进入离线演示')
