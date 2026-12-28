@@ -195,12 +195,12 @@ export function useCatalog(onError: (s: string) => void) {
       .map((db) => {
         const access = accessFor(instance.value, db)
         const nameOnly = tablesOnly.value && !!keyword.value
-        const full = !nameOnly && matches(db)
+        const dbNameMatches = !nameOnly && matches(db)
         const skip = !keyword.value && accessFilter.value === 'all' && !open(db)
         const tables = (skip ? [] : list(db))
           .filter((t) => !nameOnly || matches(t))
           .map((t) => {
-            const matched = full || nameOnly || matches(t)
+            const matched = dbNameMatches || nameOnly || matches(t)
             // 只有字段搜索需要遍历列。正常展开某张表时直接读取该行的缓存。
             const filtered = matched ? undefined : list(db, t).filter(matches)
             return {
@@ -213,6 +213,8 @@ export function useCatalog(onError: (s: string) => void) {
             }
           })
           .filter((t) => (t.matched || t.columns.length) && matchesAccess(t.access))
+        // 库名命中不能绕过权限筛选，匹配表的父库则始终保留。
+        const full = dbNameMatches && access.matchesDatabase
         return { name: db, tables, full, access: access.database, ...summary(db) }
       })
       .filter((d) => d.full || d.tables.length),

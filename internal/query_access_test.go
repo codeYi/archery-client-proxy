@@ -2,10 +2,37 @@ package desktop
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	m "archery-desktop/internal/model"
 )
+
+func TestQuerySourceColumns(t *testing.T) {
+	a, client := setup(t)
+	for _, tc := range []struct {
+		sql     string
+		columns []string
+	}{
+		{"SELECT o.* FROM commerce.orders o WHERE o.amount > 100", []string{"order_id", "customer", "city", "status", "amount", "created_at"}},
+		{"SELECT o.city AS order_id, o.order_id AS 编号 FROM commerce.orders o WHERE o.amount > 100", []string{"city", "order_id"}},
+		{"SELECT COUNT(*) AS order_id FROM commerce.orders WHERE amount > 100", nil},
+	} {
+		req := orderQuery
+		req.Database, req.SQL = "reports", tc.sql
+		r, err := a.Query("sample", req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := r.Queried
+		if q == nil || q.Instance != req.Instance || q.Database != "commerce" || q.Table != "orders" || !slices.Equal(q.Columns, tc.columns) {
+			t.Errorf("查询来源错误 %q %+v", tc.sql, q)
+		}
+	}
+	if client.calls.Load() != 3 {
+		t.Fatal("识别列名不应重放查询")
+	}
+}
 
 func TestQueryAccessMetadataOnly(t *testing.T) {
 	a, s := setup(t)

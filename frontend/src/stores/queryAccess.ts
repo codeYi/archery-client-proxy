@@ -114,7 +114,11 @@ export function useQueryAccess() {
 
   const fallback = computed<AccessBadge>(() => {
     if (!loading.value && !snapshot.value)
-      return { kind: 'unknown', label: '', title: '尚未核实此对象的查询权限' }
+      return {
+        kind: 'unknown',
+        label: accessFilter.value === 'unknown' ? '待核实' : '',
+        title: '尚未核实此对象的查询权限，可点击“同步”读取授权记录',
+      }
     if (loading.value)
       return { kind: 'loading', label: '核对中', title: '正在读取当前账号的查询授权记录' }
     if (snapshot.value?.complete)
@@ -136,20 +140,20 @@ export function useQueryAccess() {
     const all = grants.value.get(key(instance, '*'))
     const recent = observed.get(id)
     const included = new Set(own?.tables.keys())
-    let conflict = false
+    let hasDenied = false
     recent?.forEach(({ allowed }, table) => {
       if (allowed) included.add(table)
       else {
         included.delete(table)
-        conflict = true
+        hasDenied = true
       }
     })
     const inherited = [details('实例', all?.database), details('库', own?.database)]
       .filter(Boolean)
       .join('。')
     let database = fallback.value
-    if (inherited && !conflict) database = { kind: 'full', label: '整库', title: inherited }
-    else if (inherited && conflict)
+    if (inherited && !hasDenied) database = { kind: 'full', label: '整库', title: inherited }
+    else if (inherited && hasDenied)
       database = {
         kind: 'unknown',
         label: '待核实',
@@ -185,12 +189,15 @@ export function useQueryAccess() {
         }
       return fallback.value
     }
-    return { database, table }
+    // 直接输入 SQL 也能留下拒绝记录，此时表目录可能还没展开。
+    const matchesDatabase = matchesAccess(database) || (accessFilter.value === 'denied' && hasDenied)
+    return { database, table, matchesDatabase }
   }
 
   function matchesAccess(badge: AccessBadge) {
     if (accessFilter.value === 'all') return true
-    if (badge.kind === 'verified') return accessFilter.value === 'granted'
+    if (badge.kind === 'verified' || badge.kind === 'full' || badge.kind === 'partial')
+      return accessFilter.value === 'granted'
     return accessFilter.value === badge.kind
   }
 

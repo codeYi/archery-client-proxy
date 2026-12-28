@@ -27,7 +27,7 @@ export type Reply = {
   exportReason: string
   data: Result
   denied?: { database: string; table: string }
-  queried?: { database: string; table: string }
+  queried?: { instance: string; database: string; table: string; columns?: string[] }
 }
 export type SQLRisk = {
   id: string
@@ -207,6 +207,11 @@ export type ExportTask = {
 }
 export type UpdateSettings = { version: string; repository: string }
 export type UpdateResult = { tag: string; ready: boolean; file: string; size: number }
+export type UpdateProgress = {
+  phase: 'checksum' | 'downloading' | 'retrying' | 'verifying'
+  downloaded: number
+  speed: number
+}
 type API = {
   UpdateSettings(): Promise<UpdateSettings>
   CheckUpdate(repository: string): Promise<UpdateResult>
@@ -285,11 +290,14 @@ type API = {
 declare global {
   interface Window {
     go?: { desktop: { App: API } }
-    runtime?: { ClipboardSetText?: (text: string) => Promise<boolean> }
+    runtime?: {
+      ClipboardSetText?: (text: string) => Promise<boolean>
+      EventsOn?: (event: 'update:progress', receive: (progress: UpdateProgress) => void) => () => void
+    }
   }
 }
 
-// 原生剪贴板异步失败时，只有发起复制的链接仍在当前视图中才尝试浏览器接口。
+// 原生剪贴板异步失败时，仅当要复制的内容仍在当前视图中才尝试浏览器接口。
 export async function copyText(text: string, current: () => boolean): Promise<boolean> {
   if (!text || !current()) return false
   try {

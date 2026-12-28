@@ -40,13 +40,24 @@ func (r Result) checksum(data []byte) (string, error) {
 // Download 的来源固定为刚刚检查过的 GitHub 仓库、正式标签与平台附件。
 // 校验通过后才在用户选择的目录发布可见文件，绝不覆盖已有文件。
 func (r Result) Download(ctx context.Context, dir string) (string, error) {
-	if !r.Ready || r.repository == "" || r.File == "" {
+	return r.DownloadWithProgress(ctx, dir, nil)
+}
+
+func (r Result) DownloadWithProgress(ctx context.Context, dir string, notify func(Progress)) (string, error) {
+	if !r.Ready || r.repository == "" || r.File == "" || r.Size <= 0 {
 		return "", errors.New("请先检查可用更新")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
 	base := "https://github.com/" + r.repository + "/releases/download/" + r.Tag + "/"
-	data, err := read(ctx, base+"SHA256SUMS", 16<<10)
+	progress := &reporter{notify: notify}
+	progress.report("checksum", 0)
+	var data []byte
+	err := retry(ctx, progress, func() error {
+		check, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		var err error
+		data, err = read(check, base+"SHA256SUMS", 16<<10)
+		return err
+	})
 	if err != nil {
 		return "", err
 	}
@@ -54,34 +65,38 @@ func (r Result) Download(ctx context.Context, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-
 	ext := filepath.Ext(r.File)
 	name := strings.TrimSuffix(r.File, ext) + "-" + r.Tag + ext
 	dest := filepath.Join(dir, name)
 	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
 		return "", errors.New("目标文件已存在或无法访问，请选择其他文件夹")
 	}
-	resp, err := get(ctx, base+r.File)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.ContentLength >= 0 && resp.ContentLength != r.Size {
-		return "", errHash
-	}
 	tmp, err := os.CreateTemp(dir, ".archery-update-*.part")
 	if err != nil {
 		return "", errors.New("无法写入所选目录")
 	}
 	defer os.Remove(tmp.Name())
-	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(resp.Body, r.Size+1))
-	closeErr := tmp.Close()
-	if err != nil || closeErr != nil || ctx.Err() != nil {
-		return "", errors.New("下载中断，请检查网络和磁盘空间")
+	err = downloadFile(ctx, base+r.File, tmp, r.Size, progress)
+	if err == nil {
+		progress.report("verifying", 0)
+		hash := sha256.New()
+		n, readErr := io.Copy(hash, io.NewSectionReader(tmp, 0, r.Size+1))
+		if readErr != nil {
+			err = errors.New("无法读取更新包，请检查磁盘")
+		}
+		if err == nil && (n != r.Size || hex.EncodeToString(hash.Sum(nil)) != expected) {
+			err = errHash
+		}
 	}
-	if n != r.Size || hex.EncodeToString(hash.Sum(nil)) != expected {
-		return "", errHash
+	closeErr := tmp.Close()
+	if err != nil {
+		return "", err
+	}
+	if closeErr != nil {
+		return "", errDisk
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
 	}
 	if err := os.Link(tmp.Name(), dest); err != nil {
 		return "", fmt.Errorf("无法保存 %s，请换用本地磁盘上的空文件夹", name)

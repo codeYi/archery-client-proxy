@@ -787,6 +787,8 @@ onBeforeUnmount(() => {
             <ResultPane
               :tab="tab"
               :shortcut="shortcut"
+              :describe="descriptions.describe"
+              @notify="notify"
               @export="openExport"
               @apply="access('denied')"
               @info="showInfo"

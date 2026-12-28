@@ -3,13 +3,28 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CheckCircle2, Download, FolderOpen, LoaderCircle, RefreshCw, X } from '@lucide/vue'
 import { updates } from '../stores/updates'
 
-const { state } = updates
+const { state, percent } = updates
 const dialog = ref<HTMLDialogElement>()
 const draft = ref('')
 const busy = computed(() => state.checking || state.downloading)
 const file = computed(() => state.result?.file || '')
 const isMac = computed(() => file.value.endsWith('.dmg'))
 const changed = computed(() => draft.value.trim() !== state.repository)
+const phase = computed(() => {
+  if (state.canceling) return '正在取消…'
+  switch (state.progress?.phase) {
+    case 'checksum': return '正在获取校验清单…'
+    case 'downloading': return '正在下载 ' + state.result?.tag
+    case 'retrying': return '网络中断，正在重试…'
+    case 'verifying': return '正在校验 SHA-256…'
+    default: return '请选择保存位置…'
+  }
+})
+const mb = (bytes: number) => (bytes / 1048576).toFixed(1)
+const speed = computed(() => {
+  const bytes = state.progress?.speed || 0
+  return bytes >= 1048576 ? mb(bytes) + ' MB/s' : Math.ceil(bytes / 1024) + ' KB/s'
+})
 watch(() => state.visible, (visible) => {
   if (visible) {
     draft.value = state.repository
@@ -44,9 +59,16 @@ onBeforeUnmount(updates.stop)
         </label>
         <div class="response" role="status">
           <div v-if="state.checking" class="line"><LoaderCircle class="spin" />正在检查版本…</div>
-          <div v-else-if="state.downloading" class="line">
-            <LoaderCircle class="spin" />{{ state.canceling ? '正在取消…' : '正在下载并校验更新包…' }}
-          </div>
+          <template v-else-if="state.downloading">
+            <div class="line"><LoaderCircle class="spin" />{{ phase }}</div>
+            <template v-if="state.progress && state.result && state.progress.phase !== 'checksum'">
+              <progress aria-label="更新包下载进度" :value="state.progress.downloaded" :max="state.result.size" />
+              <div class="muted stats">
+                <span>{{ percent }}% · {{ mb(state.progress.downloaded) }} / {{ mb(state.result.size) }} MB</span>
+                <span v-if="state.progress.phase === 'downloading' && state.progress.speed">{{ speed }}</span>
+              </div>
+            </template>
+          </template>
           <template v-else-if="state.saved && !changed">
             <div class="line success"><CheckCircle2 />下载完成，SHA-256 校验通过</div>
             <div class="muted path">{{ state.saved }}</div>
@@ -59,8 +81,9 @@ onBeforeUnmount(updates.stop)
               <strong>新版本 {{ state.result.tag }} 可用</strong>
               <div class="muted">
                 {{ isMac ? 'macOS 通用版' : 'Windows x64 便携版' }} ·
-                {{ (state.result.size / 1048576).toFixed(1) }} MB
+                {{ mb(state.result.size) }} MB
               </div>
+              <div class="muted">{{ isMac ? '下载后请退出客户端，打开镜像并替换应用。' : '下载后请退出客户端，运行新版便携程序。' }}</div>
             </template>
             <div v-else>已发现 {{ state.result.tag }}，当前系统的更新包尚未就绪。</div>
           </template>
@@ -105,6 +128,8 @@ dialog::backdrop { background: #0d1f4055; }
 .identity strong { font-size: 17px; }
 .field { margin-top: 6px; }
 .response:not(:empty) { display: grid; gap: 6px; margin-top: 18px; }
+progress { width: 100%; height: 8px; margin: 4px 0; accent-color: var(--blue); }
+.stats { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
 .success { color: #14735b; }
 .path { overflow-wrap: anywhere; user-select: text; }
 .clear { margin-right: auto; }

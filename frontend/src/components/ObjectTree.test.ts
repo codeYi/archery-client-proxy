@@ -32,6 +32,11 @@ it('对象树并列展示表数、授权提示和结构入口，筛选不触发�
   const initial = await render()
   expect(initial).toContain('同步授权')
   expect(initial).not.toContain('class="tree-access"')
+  catalog.accessFilter.value = 'unknown'
+  const unsynced = await render()
+  expect(unsynced).toContain('finance_erp.orders 查询权限，待核实')
+  expect(unsynced).toContain('westmoon_wms 查询权限，待核实')
+  catalog.accessFilter.value = 'all'
   expect(App.QueryAccess).not.toHaveBeenCalled()
   await catalog.readAccess()
   const html = await render()
@@ -43,12 +48,24 @@ it('对象树并列展示表数、授权提示和结构入口，筛选不触发�
   expect(html).toContain('finance_erp.invoices 查询权限，未列出')
   expect(html).toContain('表结构 · invoices')
   expect(html).toContain('角色权限仍可能允许查询')
+  catalog.accessFilter.value = 'granted'
+  const granted = await render()
+  expect(granted).toContain('westmoon_wms 查询权限，整库')
+  expect(granted).toContain('finance_erp 查询权限，按表')
+  expect(granted).toContain('匹配 1 / 3')
+  expect(granted).not.toContain('表结构 · invoices')
+  catalog.accessFilter.value = 'unknown'
+  const unknown = await render()
+  expect(unknown).not.toContain('展开或折叠')
+  expect(unknown).toContain('没有符合查询权限的库或表')
+  expect(unknown).toContain('清除权限筛选')
   catalog.accessFilter.value = 'denied'
   const empty = await render()
-  expect(empty).toContain('匹配 0 / 3')
-  expect(empty).toContain('没有符合筛选条件的表或视图')
+  expect(empty).not.toContain('匹配 0 / 3')
+  expect(empty).toContain('没有符合查询权限的库或表')
   catalog.recordAccess('read', 'finance_erp', 'invoices', false)
   const denied = await render()
+  expect(denied).not.toContain('westmoon_wms')
   expect(denied).toContain('匹配 1 / 3')
   expect(denied).toContain('finance_erp.invoices 查询权限，未授权')
   expect(denied).toContain('表结构 · invoices')

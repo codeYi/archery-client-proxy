@@ -50,7 +50,55 @@ const grant = {
 }
 const snapshot = { grants: [grant], complete: true }
 
-it('按实例、库、表及大小写隔离，筛选保留数据库、统计与已加载的表', async () => {
+it('待核实排除已同步的整库和未列出库，切换全部恢复原目录和折叠状态', async () => {
+  const { QueryAccess, Resources, Query } = setup()
+  QueryAccess.mockResolvedValue({ complete: true, grants: [{ ...grant, table: '' }] })
+  const c = useCatalog(vi.fn())
+  await c.reload()
+  await c.expand('commerce')
+  await c.expand('commerce')
+  await c.readAccess()
+  const names = () => c.tree.value.map((db) => db.name)
+  c.accessFilter.value = 'unknown'
+  expect(names()).toEqual([])
+  c.accessFilter.value = 'missing'
+  expect(names()).toEqual(['reports'])
+  c.accessFilter.value = 'granted'
+  expect(names()).toEqual(['commerce'])
+  expect(c.tree.value[0].tables).toHaveLength(3)
+  c.filter.value = 'reports'
+  expect(names()).toEqual([])
+  c.filter.value = ''
+  c.accessFilter.value = 'all'
+  expect(names()).toEqual(['commerce', 'reports'])
+  expect(c.open('commerce')).toBe(false)
+  expect(c.list()).toEqual(['commerce', 'reports'])
+  expect(Resources).toHaveBeenCalledTimes(2)
+  expect(QueryAccess).toHaveBeenCalledOnce()
+  expect(Query).not.toHaveBeenCalled()
+})
+
+it('表目录未加载时按已有的整库、按表、实际拒绝和不完整授权筛选', async () => {
+  const { QueryAccess, Resources } = setup()
+  QueryAccess.mockResolvedValue({ complete: false, grants: [grant] })
+  const c = useCatalog(vi.fn())
+  await c.reload()
+  await c.readAccess()
+  const names = () => c.tree.value.map((db) => db.name)
+  c.accessFilter.value = 'granted'
+  expect(names()).toEqual(['commerce'])
+  c.accessFilter.value = 'unknown'
+  expect(names()).toEqual(['reports'])
+  c.accessFilter.value = 'denied'
+  expect(names()).toEqual([])
+  c.recordAccess('east', 'reports', 'orders', false)
+  expect(names()).toEqual(['reports'])
+  await c.expand('reports')
+  expect(c.tree.value[0].tables.map((t) => t.name)).toEqual(['orders'])
+  expect(Resources).toHaveBeenCalledTimes(2)
+})
+
+it('按实例、库、表及大小写隔离，筛选保留匹配表的父库与原始统计', async () => {
   const { QueryAccess, Query, Resources } = setup()
   QueryAccess.mockResolvedValue(snapshot)
   const c = useCatalog(vi.fn())
@@ -66,9 +114,10 @@ it('按实例、库、表及大小写隔离，筛选保留数据库、统计与�
   c.accessFilter.value = 'granted'
   expect(db().tables.map((t) => t.name)).toEqual(['orders'])
   expect(db().listed).toBe(3)
-  expect(c.tree.value).toHaveLength(2)
+  expect(c.tree.value.map((db) => db.name)).toEqual(['commerce'])
   c.accessFilter.value = 'missing'
   c.filter.value = 'refund'
+  expect(c.tree.value.map((db) => db.name)).toEqual(['commerce'])
   expect(db().tables.map((t) => t.name)).toEqual(['refunds'])
   c.filter.value = ''
   c.instance.value = 'west'

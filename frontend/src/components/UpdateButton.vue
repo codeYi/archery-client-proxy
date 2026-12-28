@@ -2,7 +2,7 @@
 import { ArrowUpCircle, RefreshCw } from '@lucide/vue'
 import { updates } from '../stores/updates'
 defineProps<{ disabled: boolean; light?: boolean }>()
-const { state } = updates
+const { state, percent } = updates
 </script>
 
 <template>
@@ -16,7 +16,7 @@ const { state } = updates
   >
     <ArrowUpCircle v-if="state.result?.tag" />
     <RefreshCw v-else :class="{ spin: state.checking }" />
-    <template v-if="state.downloading">正在下载</template>
+    <template v-if="state.downloading">正在下载{{ state.progress ? ' ' + percent + '%' : '' }}</template>
     <template v-else-if="state.saved">下载完成</template>
     <template v-else-if="state.result?.tag">发现 {{ state.result.tag }}</template>
     <template v-else>检查更新</template>

@@ -45,7 +45,14 @@ describe('表结构展示', () => {
     )
     expect(result?.fields.filter((f) => f.primary).map((f) => f.name)).toEqual(['a', 'b`b'])
     expect(result?.fields[2].type).toBe('int')
+    expect(result?.fields[2].generated).toBe(true)
     expect(result?.indexes).toHaveLength(1)
+  })
+
+  it('主键前缀仍定位原字段，联合主键有未识别的字段时不能只使用剩余部分', () => {
+    const ddl = 'CREATE TABLE t (tenant int, sku varchar(40), PRIMARY KEY (tenant, `sku`(8)))'
+    expect(tableDefinition(ddl)?.fields.map((f) => f.primary)).toEqual([true, true])
+    expect(tableDefinition(ddl.replace('`sku`(8)', '`other`'))).toBeNull()
   })
 
   it('视图、空结果或不完整 DDL 回退至原始文本', () => {

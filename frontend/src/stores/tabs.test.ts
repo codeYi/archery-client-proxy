@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import ResultPane from '../components/ResultPane.vue'
+import { selectRows } from './selection'
 import { applicationSource, useTabs } from './tabs'
 
 const sql = 'SELECT order_id FROM orders'
@@ -19,6 +20,27 @@ function setup() {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('查询标签', () => {
+  it('结果区仅在已勾选、筛选完成且能定位源字段时启用复制为 SQL', async () => {
+    const { store, Query, origin } = setup()
+    const queried = { instance: 'mysql-read', database: 'commerce', table: 'orders', columns: ['order_id'] }
+    Query.mockResolvedValueOnce({ ...response, exportReason: '', queried })
+    await store.run(sql)
+    const render = () => renderToString(h(ResultPane, { tab: origin, shortcut: 'Ctrl Enter' }))
+    const disabled = /<select[^>]*aria-label="复制为 SQL"[^>]*disabled/
+    origin.selection.ready = true
+    expect(await render()).toMatch(disabled)
+    selectRows(origin.selection, 1, 'check')
+    const selected = await render()
+    expect(selected).toContain('aria-label="复制为 SQL"')
+    expect(selected).not.toMatch(disabled)
+    for (const kind of ['INSERT', 'UPDATE', 'DELETE']) expect(selected).toContain('>' + kind + '</option>')
+    origin.search = 'new'
+    expect(await render()).toMatch(disabled)
+    origin.search = ''
+    delete origin.response!.queried
+    expect(await render()).toMatch(disabled)
+  })
+
   it('同一标签只能发起一次查询，返回结果和历史不会串到新标签', async () => {
     const { store, Query, origin } = setup()
     Query.mockResolvedValue(response)

@@ -3,6 +3,7 @@ export interface TableField {
   type: string
   nullable: boolean
   primary: boolean
+  generated: boolean
   auto: boolean
   defaultValue?: string
   comment: string
@@ -99,7 +100,7 @@ const kinds: Record<string, string> = {
   KEY: '普通索引',
 }
 
-// 仅用于展示，不执行返回的 SQL。无法可靠识别时由视图展示原文。
+// 仅解析服务端返回的定义，不执行 DDL。无法可靠识别时由视图展示原文。
 export function tableDefinition(ddl: string) {
   if (!/^\s*CREATE\s+(?:TEMPORARY\s+)?TABLE\s+/i.test(ddl)) return null
   const rows = definitions(ddl)
@@ -123,7 +124,9 @@ export function tableDefinition(ddl: string) {
       const name =
         first === 'PRIMARY' ? 'PRIMARY' : unquote(tokens[['KEY', 'INDEX'].includes(words[1]) ? 2 : 1])
       if (first === 'PRIMARY') {
-        for (const item of definitions(group) ?? []) primary.add(unquote(item[0]))
+        const parts = definitions(group)
+        if (!parts) return null
+        for (const item of parts) primary.add(unquote(item[0].replace(/\(\d+\)$/, '')))
       }
       indexes.push({
         name,
@@ -145,6 +148,7 @@ export function tableDefinition(ddl: string) {
       type: tokens.slice(1, stop < 0 ? undefined : stop).join(' '),
       nullable: after('NOT')?.toUpperCase() !== 'NULL',
       primary: false,
+      generated: words.includes('GENERATED') || words.includes('AS'),
       auto: words.includes('AUTO_INCREMENT'),
       defaultValue: after('DEFAULT'),
       comment,
@@ -156,5 +160,7 @@ export function tableDefinition(ddl: string) {
       field.nullable = false
     }
   }
+  // 不能把只识别了一部分的联合主键当作完整的定位条件。
+  if (fields.filter((field) => field.primary).length !== primary.size) return null
   return fields.length ? { fields, indexes } : null
 }

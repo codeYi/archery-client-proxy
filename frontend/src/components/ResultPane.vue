@@ -1,13 +1,32 @@
 <script setup lang="ts">
-import { computed, ref, toRaw } from 'vue'
-import { Table2, Clock3, Timer, Search, X, Download, LoaderCircle, AlertCircle } from '@lucide/vue'
+import { computed, onBeforeUnmount, ref, toRaw, watch } from 'vue'
+import {
+  Table2,
+  Clock3,
+  Timer,
+  Search,
+  X,
+  Copy,
+  ChevronDown,
+  Download,
+  LoaderCircle,
+  AlertCircle,
+} from '@lucide/vue'
+import { api, copyText, message } from '../bridge'
+import type { useDescriptions } from '../stores/descriptions'
 import type { Tab } from '../stores/tabs'
 import { exportView, searchKey, type ExportView } from '../stores/selection'
 import QueryGrid from './QueryGrid.vue'
+import { selectedSql, sqlActions } from './rowSql'
 
-const props = defineProps<{ tab: Tab; shortcut: string }>()
+const props = defineProps<{
+  tab: Tab
+  shortcut: string
+  describe?: ReturnType<typeof useDescriptions>['describe']
+}>()
 const emit = defineEmits<{
   export: [view: ExportView]
+  notify: [text: string]
   apply: []
   info: [table: string, database: string, instance: string]
 }>()
@@ -37,6 +56,53 @@ const reason = computed(() => {
 function requestExport() {
   if (current.value && !pending.value && !reason.value)
     emit('export', exportView(selection.value, toRaw(current.value.rows)))
+}
+
+const copying = ref(false)
+const copyReason = computed(() => {
+  if (copying.value) return '正在复制 SQL…'
+  if (pending.value) return '正在更新结果'
+  if (!selection.value.selected) return '请先勾选要复制的行'
+  if (!props.tab.response?.queried?.columns?.length) return '仅支持直接查询单表字段的结果'
+  return ''
+})
+let copyRequest = 0
+function cancelCopy() {
+  copyRequest++
+  copying.value = false
+}
+watch(() => props.tab.response, cancelCopy)
+onBeforeUnmount(cancelCopy)
+
+async function copyRows(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const kind = sqlActions.find((action) => action === select.value)
+  select.value = ''
+  const reply = props.tab.response
+  if (!kind || !reply?.queried || copyReason.value) return
+  const { instance, database, table } = reply.queried
+  const view = exportView(selection.value, toRaw(reply.data.rows))
+  const request = ++copyRequest
+  const active = () => request === copyRequest && props.tab.response === reply
+  copying.value = true
+  try {
+    const ddl = props.describe
+      ? await props.describe(instance, database, table)
+      : await api().Describe(instance, database, table)
+    if (!active()) return
+    const sql = selectedSql(kind, reply, view, ddl)
+    const ok = await copyText(sql, active)
+    if (!active()) return
+    const hiddenRows = view.hidden ? '（含隐藏的 ' + view.hidden + ' 行）' : ''
+    emit(
+      'notify',
+      ok ? '已复制 ' + view.selected + ' 条 ' + kind + ' 语句' + hiddenRows : '无法写入剪贴板，请重试',
+    )
+  } catch (error) {
+    if (active()) emit('notify', '无法复制为 ' + kind + ' · ' + message(error))
+  } finally {
+    if (active()) copying.value = false
+  }
 }
 </script>
 <template>
@@ -86,6 +152,19 @@ function requestExport() {
         >
           <X />
         </button>
+      </div>
+      <div
+        v-if="current?.rows.length"
+        class="select-box copy-sql"
+        :class="{ disabled: copyReason }"
+        :title="copyReason || '将勾选行复制为 SQL，包含隐藏的勾选行，仅复制不执行'"
+      >
+        <LoaderCircle v-if="copying" class="spin" /><Copy v-else />
+        <select aria-label="复制为 SQL" :disabled="!!copyReason" @change="copyRows">
+          <option value="" disabled selected hidden>复制为</option>
+          <option v-for="kind in sqlActions" :key="kind" :value="kind">{{ kind }}</option>
+        </select>
+        <ChevronDown />
       </div>
       <button
         class="ghost"
@@ -149,6 +228,25 @@ function requestExport() {
 }
 .resultbar {
   flex-shrink: 0;
+}
+.copy-sql {
+  flex: 0 0 104px;
+  height: 30px;
+  color: #344965;
+  font-weight: 500;
+}
+.copy-sql:not(.disabled):hover {
+  border-color: #a3bdee;
+  background: #f7faff;
+  color: var(--blue);
+}
+.copy-sql.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.copy-sql select:disabled {
+  pointer-events: none;
+  opacity: 1;
 }
 .selection,
 .blocked {

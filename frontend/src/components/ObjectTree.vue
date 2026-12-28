@@ -110,7 +110,7 @@ function countTitle(db: (typeof tree.value)[number]) {
       <div class="row access-filter">
         <label for="tree-access-filter">查询权限</label>
         <div class="select-box grow">
-          <select id="tree-access-filter" v-model="accessFilter" title="按查询权限筛选已加载的表和视图">
+          <select id="tree-access-filter" v-model="accessFilter" title="按查询权限筛选库及已加载的表和视图">
             <option value="all">全部</option>
             <option value="granted">已授权</option>
             <option value="denied">未授权</option>
@@ -142,7 +142,7 @@ function countTitle(db: (typeof tree.value)[number]) {
       <div class="sync-result" v-if="accessStatus" role="status">{{ accessStatus }}</div>
       <div id="tree-access-help" class="access-help" v-show="showHelp">
         <div>
-          默认只标记本次单表查询的结果。点击<b>同步</b>才会读取授权记录，筛选仅影响已加载的表和视图。
+          点击<b>同步</b>读取授权记录。筛选会显示权限匹配的库，以及包含匹配表或视图的库。表和视图只筛选已加载的部分。
         </div>
         <div><b>已授权</b> 包括整库授权、按表授权和本次已成功查询的表。</div>
         <div><b>未授权</b> 表示本次单表查询被明确拒绝。</div>
@@ -159,6 +159,14 @@ function countTitle(db: (typeof tree.value)[number]) {
       <div v-else-if="preferencesReady && preferences !== null && !list().length" class="center empty">
         暂无可见数据库
         <button class="textbtn" @click="emit('preferences')"><SlidersHorizontal />调整显示偏好</button>
+      </div>
+      <div v-else-if="!tree.length && accessFilter !== 'all'" class="center empty" role="status">
+        <template v-if="accessLoading"><LoaderCircle class="spin" />正在同步授权…</template>
+        <template v-else>
+          <SearchX />
+          {{ filter.trim() ? '没有同时符合搜索和权限条件的库或表' : '没有符合查询权限的库或表' }}
+          <button class="textbtn" @click="accessFilter = 'all'">清除权限筛选</button>
+        </template>
       </div>
       <div class="center" v-else-if="!tree.length">
         <SearchX />{{ filter.trim() ? '已加载的对象中未找到匹配项' : '暂无可见数据库' }}

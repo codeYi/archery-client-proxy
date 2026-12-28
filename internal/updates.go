@@ -92,7 +92,9 @@ func (a *App) DownloadUpdate(tag string) (string, error) {
 	if dir == "" {
 		return "", nil
 	}
-	dest, err := result.Download(ctx, dir)
+	dest, err := result.DownloadWithProgress(ctx, dir, func(progress update.Progress) {
+		runtime.EventsEmit(a.root, "update:progress", progress)
+	})
 	if err == nil {
 		state.mu.Lock()
 		state.directory = dir

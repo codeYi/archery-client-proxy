@@ -48,10 +48,16 @@ type snapshot struct {
 	bytes    int
 	eligible bool
 }
+type QuerySource struct {
+	Instance string   `json:"instance"`
+	Database string   `json:"database"`
+	Table    string   `json:"table"`
+	Columns  []string `json:"columns,omitempty"`
+}
 type Response struct {
 	ExportReason string           `json:"exportReason"`
 	Denied       *readonly.Target `json:"denied,omitempty"`
-	Queried      *readonly.Target `json:"queried,omitempty"`
+	Queried      *QuerySource     `json:"queried,omitempty"`
 	Data         m.Result         `json:"data"`
 	ID           string           `json:"id"`
 }
@@ -456,7 +462,10 @@ func (a *App) Query(tab string, req m.Query) (Response, error) {
 		if target.Database == "" {
 			target.Database = req.Database
 		}
-		response.Queried = &target
+		response.Queried = &QuerySource{
+			Instance: req.Instance, Database: target.Database, Table: target.Table,
+			Columns: readonly.SourceColumns(stmt, data.Columns),
+		}
 	}
 	return response, nil
 }

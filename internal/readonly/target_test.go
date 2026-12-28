@@ -20,3 +20,23 @@ func TestApplicationTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestSourceColumnsDoNotInferFromHeaders(t *testing.T) {
+	for _, sql := range []string{
+		"SELECT id+1 AS id FROM t",
+		"SELECT * FROM (SELECT 1 AS id FROM t) AS derived",
+		"SELECT id FROM t GROUP BY id",
+		"SELECT id FROM t UNION ALL SELECT 1",
+		"SELECT id AS other FROM t",
+		"SELECT id, city FROM t",
+		"SELECT t.id FROM t JOIN u ON t.id = u.id",
+	} {
+		stmt, _, err := Parse(sql)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if columns := SourceColumns(stmt, []string{"id"}); columns != nil {
+			t.Errorf("不应从表头推断源列 %q %v", sql, columns)
+		}
+	}
+}

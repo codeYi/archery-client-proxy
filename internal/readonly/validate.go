@@ -55,6 +55,46 @@ func IsDataQuery(stmt ast.StmtNode) bool {
 	}
 }
 
+// SourceColumns 对已定位到唯一表的查询，按结果顺序还原原始字段名。
+// 表头可能是别名，表达式、派生表和集合查询不能据此推断写入字段。
+func SourceColumns(stmt ast.StmtNode, headers []string) []string {
+	q, ok := stmt.(*ast.SelectStmt)
+	if !ok || q.From == nil || q.From.TableRefs == nil || q.From.TableRefs.Right != nil ||
+		q.Fields == nil || q.GroupBy != nil || q.With != nil {
+		return nil
+	}
+	source, ok := q.From.TableRefs.Left.(*ast.TableSource)
+	if !ok {
+		return nil
+	}
+	if _, ok := source.Source.(*ast.TableName); !ok {
+		return nil
+	}
+	fields := q.Fields.Fields
+	if len(fields) == 1 && fields[0].WildCard != nil {
+		return headers
+	}
+	if len(fields) != len(headers) {
+		return nil
+	}
+	columns := make([]string, len(fields))
+	for i, field := range fields {
+		col, ok := field.Expr.(*ast.ColumnNameExpr)
+		if !ok || col.Name == nil {
+			return nil
+		}
+		columns[i] = col.Name.Name.O
+		label := field.AsName.O
+		if label == "" {
+			label = columns[i]
+		}
+		if !strings.EqualFold(label, headers[i]) {
+			return nil
+		}
+	}
+	return columns
+}
+
 // Parse 一次解析并完成只读检查，同一个语法树供查询权限提示和导出条件检查使用。
 func Parse(sql string) (stmt ast.StmtNode, target Target, err error) {
 	if len(sql) > 256*1024 || !utf8.ValidString(sql) || strings.ContainsAny(sql, "\x00") || strings.Contains(sql, "/*!") || strings.Contains(strings.ToLower(sql), "/*m!") || strings.Contains(sql, "/*+") {

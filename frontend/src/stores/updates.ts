@@ -1,5 +1,5 @@
-import { reactive } from 'vue'
-import { api, message, type UpdateResult, type UpdateSettings } from '../bridge'
+import { computed, reactive } from 'vue'
+import { api, message, type UpdateProgress, type UpdateResult, type UpdateSettings } from '../bridge'
 
 const storageKey = 'archery-desktop.update-repository'
 const hour = 60 * 60 * 1000
@@ -12,9 +12,14 @@ export function createUpdates() {
     result: undefined as UpdateResult | undefined,
     checking: false,
     downloading: false,
+    progress: undefined as UpdateProgress | undefined,
     canceling: false,
     saved: '',
     error: '',
+  })
+  const percent = computed(() => {
+    const total = state.result?.size
+    return total && state.progress ? Math.floor((state.progress.downloaded / total) * 100) : 0
   })
   let timer: number | undefined
   let running = false
@@ -79,11 +84,17 @@ export function createUpdates() {
     if (!state.result?.ready || state.downloading || state.checking) return
     state.downloading = true
     state.error = ''
+    let unsubscribe: (() => void) | undefined
     try {
+      unsubscribe = window.runtime?.EventsOn?.('update:progress', (progress) => {
+        state.progress = progress
+      })
       state.saved = await api().DownloadUpdate(state.result.tag)
     } catch (err) {
       if (!state.canceling) state.error = message(err)
     } finally {
+      unsubscribe?.()
+      state.progress = undefined
       state.downloading = false
       state.canceling = false
     }
@@ -108,7 +119,7 @@ export function createUpdates() {
     }
   }
 
-  return { state, start, stop, check, clearRepository, download, cancel, showFolder }
+  return { state, percent, start, stop, check, clearRepository, download, cancel, showFolder }
 }
 
 export const updates = createUpdates()

@@ -93,23 +93,36 @@ func allowAssetRedirect(req *http.Request, via []*http.Request) error {
 	return errInvalid
 }
 
-func get(ctx context.Context, address string) (*http.Response, error) {
+func get(ctx context.Context, address, byteRange string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, errInvalid
 	}
 	req.Header.Set("User-Agent", "ArcheryDesktop-Updater")
+	if byteRange != "" {
+		req.Header.Set("Range", byteRange)
+		req.Header.Set("Accept-Encoding", "identity")
+	}
 	if req.URL.Host == "api.github.com" {
 		req.Header.Set("Accept", "application/vnd.github+json")
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, errInvalid) {
+			return nil, errInvalid
+		}
 		return nil, errNetwork
 	}
-	if resp.StatusCode == http.StatusOK {
+	if resp.StatusCode == http.StatusOK || (byteRange != "" && resp.StatusCode == http.StatusPartialContent) {
 		return resp, nil
 	}
 	resp.Body.Close()
+	if byteRange != "" && resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		return nil, errNoRanges
+	}
+	if resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode >= 500 {
+		return nil, fmt.Errorf("%w（HTTP %d）", errNetwork, resp.StatusCode)
+	}
 	switch resp.StatusCode {
 	case http.StatusNotFound:
 		return nil, errMissing
@@ -121,13 +134,16 @@ func get(ctx context.Context, address string) (*http.Response, error) {
 }
 
 func read(ctx context.Context, address string, limit int64) ([]byte, error) {
-	resp, err := get(ctx, address)
+	resp, err := get(ctx, address, "")
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || int64(len(data)) > limit {
+	if err != nil {
+		return nil, errNetwork
+	}
+	if int64(len(data)) > limit {
 		return nil, errInvalid
 	}
 	return data, nil
