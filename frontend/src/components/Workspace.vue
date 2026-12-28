@@ -114,10 +114,10 @@ const hiddenDatabase = computed(() => tab.value.database && !list().includes(tab
 const { tasks, active, poll, cancelTask, openFolder } = useExports(notify)
 const panel = ref<
   | ''
-  | 'change'
   | 'work'
   | 'history'
   | 'access'
+  | 'change'
   | 'structure'
   | 'preferences'
   | 'tableCounts'
@@ -131,9 +131,32 @@ const panel = ref<
 const { counts, total: pendingCount, error: approvalError, refresh: refreshApprovals } = useApprovals()
 const workStart = ref<WorkKind>('sql')
 const submitted = ref('')
-const changeSource = shallowRef<Pick<Query, 'instance' | 'database' | 'sql'> & { risk: string }>()
+const changeSource = shallowRef<Pick<Query, 'instance' | 'database' | 'sql'>>()
 const checked = ref<SQLCheck>()
 const checking = ref(false)
+const currentEditorContext = computed(() => ({
+  instance: tab.value.instance || instance.value,
+  database: tab.value.database,
+  sql: tab.value.sql,
+}))
+function openDeploy(sqlText?: string) {
+  // 从侧栏或工单列表返回时继续编辑草稿，只有运行新的变更语句才重新带入 SQL。
+  if (!changeSource.value || sqlText) {
+    changeSource.value = {
+      ...currentEditorContext.value,
+      sql: sqlText ?? (checked.value?.change ? tab.value.sql.trim() : ''),
+    }
+  }
+  panel.value = 'change'
+}
+function closeDeploy() {
+  panel.value = ''
+  changeSource.value = undefined
+}
+function onDeploySubmitted(id: string) {
+  closeDeploy()
+  openWork('changes', id)
+}
 const approvalTitle = computed(() =>
   approvalError.value
     ? '审批提醒刷新失败，点击重试 · ' + approvalError.value
@@ -152,12 +175,7 @@ function openWork(kind?: WorkKind, id = '') {
   void refreshApprovals(true)
 }
 function newChange() {
-  panel.value = ''
-  const t = add(instance.value, tab.value.database)
-  if (!t) return
-  t.name = 'SQL 变更'
-  nextTick(() => editor.value?.focus())
-  notify('输入一条写入或表结构变更语句，点击运行或按 ' + shortcut + ' 发起工单')
+  openDeploy('')
 }
 const countsDB = ref('')
 function showCounts(database: string) {
@@ -381,11 +399,29 @@ watch(selected, async () => {
   if (tab.value === t && t.database && list().includes(t.database)) await expand(t.database, '', true)
 })
 async function execute(action: 'run' | 'csv') {
-  if (blocked.value || !tab.value.id || checking.value) return
+  if (blocked.value || !tab.value.id || tab.value.busy || checking.value) return
   const original = tab.value
   const { instance, database, sql: text } = original
   checking.value = true
   try {
+    if (action === 'run') {
+      const batch = editor.value?.changeScript()
+      if (batch) {
+        const batchCheck = await api().CheckSQL(batch)
+        if (
+          blocked.value ||
+          tab.value !== original ||
+          original.sql !== text ||
+          original.instance !== instance ||
+          original.database !== database
+        )
+          return
+        if (!batchCheck.message && batchCheck.change) {
+          openDeploy(batch)
+          return
+        }
+      }
+    }
     const sql = editor.value?.statement()
     if (!sql) return notify('请输入一条完整 SQL')
     const check = await api().CheckSQL(sql)
@@ -401,9 +437,7 @@ async function execute(action: 'run' | 'csv') {
       return notify('当前语句第 ' + check.line + ' 行，第 ' + check.column + ' 列 · ' + check.message)
     if (check.change) {
       if (action === 'csv') return notify('变更语句不能导出，请运行只读查询')
-      changeSource.value = { instance, database, sql, risk: check.risk }
-      panel.value = 'change'
-      return
+      return openDeploy(sql)
     }
     if (action === 'run') return run(sql)
     if (!instance || !database) return notify('请先选择实例和数据库')
@@ -537,12 +571,13 @@ function key(e: KeyboardEvent) {
   if (e.key === 'Escape' && !saving.value && !leaving.value) {
     if (closeTarget.value) closing.cancel()
     else if (toSave.value) toSave.value = undefined
-    else if (!['access', 'export', 'csv', 'preferences', 'work', 'change'].includes(panel.value))
+    else if (!['access', 'change', 'export', 'csv', 'preferences', 'work'].includes(panel.value))
       panel.value = ''
     else return
   }
 }
 onMounted(async () => {
+  if (props.connection.loginWarning) notify(props.connection.loginWarning)
   window.addEventListener('keydown', key)
   loadAccount()
   const first = tab.value
@@ -615,6 +650,7 @@ onBeforeUnmount(() => {
         @info="showInfo"
         @insert="insertColumn"
         @apply="access('manual')"
+        @deploy="openDeploy()"
       />
       <main class="pane grow">
         <div class="tabline">
@@ -807,12 +843,15 @@ onBeforeUnmount(() => {
       @close="closing.confirm"
     />
     <ChangeDialog
-      v-if="panel === 'change' && changeSource"
+      v-if="changeSource"
+      :visible="panel === 'change'"
       :demo="connection.demo"
       :source="changeSource"
-      @submitted="openWork('changes', $event)"
+      :editor-context="currentEditorContext"
+      @submitted="onDeploySubmitted"
       @records="openWork('changes')"
-      @close="panel = ''"
+      @pause="panel = ''"
+      @close="closeDeploy"
     />
     <WorkPanel
       v-if="panel === 'work'"

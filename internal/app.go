@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"archery-desktop/internal/archery"
 	"archery-desktop/internal/config"
 	"archery-desktop/internal/demo"
 	m "archery-desktop/internal/model"
@@ -26,10 +25,12 @@ type connection struct {
 	store         *config.Store
 	demo          bool
 	pending       bool
+	pendingLogin  *loginCredential
 	watermark     bool
 	watermarkUser string
 	favorites     []config.Favorite
 	databases     map[string][]string
+	workFilters   map[string]config.WorkTabFilters
 	tasks         []*exportTask
 	processing    bool
 	queries       map[string]*job
@@ -75,18 +76,12 @@ func Shutdown(a *App) {
 	a.workers.Wait()
 }
 
-func (a *App) Login(server, user, password string, confirmedReadOnly bool) (m.Session, error) {
-	if !confirmedReadOnly {
-		return m.Session{}, errors.New("连接前请确认查询实例使用只读数据库账号")
-	}
-	api, e := archery.NewWithVersion(strings.TrimSpace(server), a.updates.build.Version)
-	if e != nil {
-		return m.Session{}, e
-	}
-	return a.connect(api, strings.TrimRight(strings.TrimSpace(server), "/"), strings.TrimSpace(user), password, false)
-}
 func (a *App) Demo() (m.Session, error) { return a.connect(demo.New(), "", "demo", "", true) }
 func (a *App) connect(s service, server, user, password string, offline bool) (m.Session, error) {
+	return a.startConnection(s, loginCredential{LoginProfile{server, user}, password}, offline, false)
+}
+
+func (a *App) startConnection(s service, login loginCredential, offline, remember bool) (m.Session, error) {
 	if !a.auth.TryLock() {
 		return m.Session{}, errors.New("登录操作正在进行")
 	}
@@ -97,8 +92,19 @@ func (a *App) connect(s service, server, user, password string, offline bool) (m
 	if active {
 		return m.Session{}, errors.New("请先退出当前会话")
 	}
+	save := remember && login.Password != ""
+	if remember && !save {
+		saved, err := readLogin()
+		if err != nil {
+			return m.Session{}, err
+		}
+		if saved.LoginProfile != login.LoginProfile || saved.Password == "" {
+			return m.Session{}, errors.New("没有匹配的本机密码，请重新输入")
+		}
+		login.Password = saved.Password
+	}
 	ctx, cancel := context.WithCancel(a.root)
-	info, e := s.Login(ctx, user, password)
+	info, e := s.Login(ctx, login.User, login.Password)
 	if e != nil {
 		cancel()
 		return m.Session{}, e
@@ -106,10 +112,13 @@ func (a *App) connect(s service, server, user, password string, offline bool) (m
 	c := &connection{ctx: ctx, cancel: cancel, api: s, user: info.User, pending: info.NeedOTP, demo: offline,
 		queries: map[string]*job{}, slots: make(chan struct{}, 3), results: map[string]snapshot{}}
 	if !offline {
-		c.store = config.New(server, info.User)
+		c.store = config.New(login.Server, info.User)
+	}
+	if save {
+		c.pendingLogin = &login
 	}
 	if !info.NeedOTP {
-		loadWatermark(c, &info)
+		c.finishLogin(&info)
 	}
 	a.mu.Lock()
 	a.current = c
@@ -179,7 +188,7 @@ func (a *App) VerifyOTP(method, code string, confirmBinding bool) (m.Session, er
 		return m.Session{}, a.check(c, e)
 	}
 	if !info.NeedOTP && info.User == c.user {
-		loadWatermark(c, &info)
+		c.finishLogin(&info)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -196,6 +205,7 @@ func (a *App) Logout() error {
 	c := a.current
 	a.current = nil
 	if c != nil {
+		c.pendingLogin = nil
 		c.cancel()
 	}
 	a.mu.Unlock()
@@ -213,6 +223,7 @@ func (a *App) check(c *connection, e error) error {
 		return m.ErrExpired
 	}
 	if errors.Is(e, m.ErrExpired) {
+		c.pendingLogin = nil
 		c.cancel()
 		a.current = nil
 		return m.ErrExpired

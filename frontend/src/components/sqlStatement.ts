@@ -75,3 +75,15 @@ export function sqlStatement(sql: string, cursor: number, selection = ''): strin
   if (part.unfinished) throw new Error('请检查 SQL 的引号或注释是否完整')
   return source.slice(part.start, part.end).trim()
 }
+
+// 面向 SQL 上线提取：优先使用完整选区（支持多条分号分隔的 DML/DDL），无选区时返回整个脚本。
+export function sqlChangeBatch(sql: string, selection = ''): string {
+  const source = selection.length > 0 ? selection : sql
+  const parts = segments(source)
+  if (!parts.length) return ''
+  if (parts.some((p) => p.unfinished)) throw new Error('请检查 SQL 的引号或注释是否完整')
+  const first = parts[0]!
+  const last = parts.at(-1)!
+  const end = source[last.end] === ';' ? last.end + 1 : last.end
+  return source.slice(first.start, end).trim()
+}

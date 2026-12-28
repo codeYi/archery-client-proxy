@@ -158,7 +158,7 @@ func field(e ast.ExprNode) bool {
 	return false
 }
 
-// 比较边界不能重新引用查询层的字段。保守拒绝把同一字段或仅字段间关联当作导出筛选。
+// bound 比较边界不能重新引用查询层的字段。保守拒绝把同一字段或仅字段间关联当作导出筛选。
 func bound(e ast.ExprNode) bool {
 	switch b := unparen(e).(type) {
 	case ast.ParamMarkerExpr:
@@ -185,4 +185,43 @@ func bound(e ast.ExprNode) bool {
 		}
 	}
 	return false
+}
+
+type whereInspector struct {
+	cols       map[string]struct{}
+	hasSubquery bool
+}
+
+func (w *whereInspector) Enter(n ast.Node) (ast.Node, bool) {
+	switch x := n.(type) {
+	case *ast.ColumnNameExpr:
+		if x.Name != nil && x.Name.Name.L != "" {
+			key := x.Name.Name.L
+			if x.Name.Table.L != "" {
+				key = x.Name.Table.L + "." + key
+			}
+			w.cols[key] = struct{}{}
+		}
+	case *ast.SubqueryExpr, *ast.ExistsSubqueryExpr:
+		w.hasSubquery = true
+	}
+	return n, false
+}
+
+func (w *whereInspector) Leave(n ast.Node) (ast.Node, bool) { return n, true }
+
+// ClassifyWhere 区分缺失条件、有效筛选、跨列/子查询复杂条件与恒真条件（如 1=1、id=id、全覆盖 OR）。
+func ClassifyWhere(where ast.ExprNode) string {
+	if where == nil {
+		return "missing"
+	}
+	if filtered(where, false, nil) {
+		return "effective"
+	}
+	ins := &whereInspector{cols: map[string]struct{}{}}
+	where.Accept(ins)
+	if ins.hasSubquery || len(ins.cols) >= 2 {
+		return "complex"
+	}
+	return "tautology"
 }

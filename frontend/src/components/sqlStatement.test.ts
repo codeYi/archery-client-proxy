@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sqlStatement } from './sqlStatement'
+import { sqlChangeBatch, sqlStatement } from './sqlStatement'
 
 describe('查询编辑器的单句提取', () => {
   it('优先使用选区，拒绝多条，跳过空语句和末尾的注释', () => {
@@ -27,5 +27,12 @@ describe('查询编辑器的单句提取', () => {
     expect(() => sqlStatement("SELECT 'abc;", 0)).toThrow('引号')
     expect(() => sqlStatement('SELECT 1 /*', 0)).toThrow('注释')
     expect(sqlStatement("SELECT 1; SELECT 'abc", 0)).toBe('SELECT 1')
+  })
+
+  it('SQL 上线脚本提取支持多条分号分隔语句选区与全量提取', () => {
+    const multi = "UPDATE orders SET status='paid' WHERE id=1;\nDELETE FROM orders_tmp WHERE id=1;"
+    expect(sqlChangeBatch(multi)).toBe(multi)
+    expect(sqlChangeBatch('SELECT 1;\n' + multi, multi + ';')).toBe(multi)
+    expect(() => sqlChangeBatch("UPDATE orders SET note='unclosed")).toThrow('引号')
   })
 })

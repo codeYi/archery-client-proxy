@@ -1,4 +1,6 @@
+export type LoginProfile = { server: string; user: string }
 export type Session = {
+  loginWarning?: string
   user: string
   displayName?: string
   watermarkUser?: string
@@ -27,14 +29,52 @@ export type Reply = {
   denied?: { database: string; table: string }
   queried?: { database: string; table: string }
 }
-export type SQLCheck = { line: number; column: number; message: string; change: boolean; risk: string }
-export type Change = Omit<Query, 'limit'> & { group: string; title: string; demandURL: string }
+export type SQLRisk = {
+  id: string
+  level: 'high' | 'medium'
+  statement: number
+  title: string
+  detail: string
+}
+export type SQLAudit = {
+  valid: boolean
+  line?: number
+  column?: number
+  error?: string
+  statementCount: number
+  dmlCount: number
+  ddlCount: number
+  sqlType?: string
+  tables?: string[]
+  operations?: string[]
+  highRisk: boolean
+  risks?: SQLRisk[]
+}
+export type SQLCheck = {
+  line: number
+  column: number
+  message: string
+  change: boolean
+  risk: string
+  highRisk?: boolean
+  statementCount?: number
+  sqlType?: string
+  risks?: SQLRisk[]
+}
+export type Change = Omit<Query, 'limit'> & {
+  group: string
+  title: string
+  demandURL: string
+  noBackup?: boolean
+}
 export type ChangeReview = {
   flow: string
   warnings: number
   errors: number
   affected: number
   advice: string
+  advices?: string[]
+  audit: SQLAudit
 }
 export type WorkKind = 'sql' | 'access' | 'changes'
 export type WorkAction = 'approve' | 'reject' | 'execute'
@@ -46,14 +86,41 @@ export type WorkItem = {
   created: string
   status: string
   stage: string
+  sqlType?: string
+  instance?: string
+  database?: string
+  backup?: string
 }
 export type WorkPage = { total: number; rows: WorkItem[] }
+export type WorkFilterPreset = {
+  id: string
+  name: string
+  users: string[]
+}
+export type WorkTabFilters = {
+  activeId: string
+  presets: WorkFilterPreset[]
+}
+export type WorkUserCount = {
+  user: string
+  count: number
+}
+export type WorkFilteredPage = {
+  total: number
+  rawTotal: number
+  scanned: number
+  truncated: boolean
+  rows: WorkItem[]
+  sourcePages: number[]
+  users: WorkUserCount[]
+}
 export type WorkDetail = {
   item: WorkItem
   id: string
   instance: string
   database: string
   sql: string
+  sqlType?: string
   tables: string
   limit: number
   expires: string
@@ -62,6 +129,35 @@ export type WorkDetail = {
   backup: string
   canReview: boolean
   canExecute: boolean
+  audit?: SQLAudit
+  confirmedRisks?: string[]
+}
+export type WorkBatchTarget = {
+  key: string
+  sourcePage: number
+}
+export type WorkBatchEntry = {
+  key: string
+  sourcePage: number
+  detail: WorkDetail
+  error?: string
+}
+export type WorkBatchActionItem = {
+  sourcePage: number
+  shown: WorkDetail
+}
+export type WorkBatchItemOutcome = {
+  key: string
+  id: string
+  title: string
+  owner: string
+  success: boolean
+  error?: string
+}
+export type WorkBatchResult = {
+  succeeded: number
+  failed: number
+  outcomes: WorkBatchItemOutcome[]
 }
 export type Favorite = Omit<Query, 'limit'> & { alias: string }
 export type Application = Omit<Query, 'sql'> & {
@@ -117,6 +213,9 @@ type API = {
   DownloadUpdate(tag: string): Promise<string>
   CancelUpdate(): Promise<void>
   OpenUpdateFolder(): Promise<void>
+  SavedLogin(): Promise<LoginProfile>
+  ForgetLogin(): Promise<void>
+  LoginAndRemember(server: string, user: string, password: string, confirmed: boolean): Promise<Session>
   Login(server: string, user: string, password: string, confirmed: boolean): Promise<Session>
   Demo(): Promise<Session>
   Verify(code: string): Promise<Session>
@@ -133,12 +232,17 @@ type API = {
   TableCounts(instance: string, database: string): Promise<TableCounts>
   Describe(instance: string, database: string, table: string): Promise<string>
   CheckSQL(text: string): Promise<SQLCheck>
+  InspectChangeSQL(text: string, database: string, instance: string, noBackup: boolean): Promise<SQLAudit>
   ChangeGroups(): Promise<string[]>
   ChangeInstances(group: string): Promise<string[]>
   ChangeDatabases(group: string, instance: string): Promise<string[]>
   ReviewChange(req: Change): Promise<ChangeReview>
   SubmitChange(req: Change, confirmed: boolean): Promise<string>
   WorkPage(kind: WorkKind, page: number, countsOnly: boolean): Promise<WorkPage>
+  FilteredWorkPage(kind: WorkKind, page: number, users: string[]): Promise<WorkFilteredPage>
+  WorkUsers(kind: WorkKind): Promise<WorkUserCount[]>
+  WorkFilters(): Promise<Record<WorkKind, WorkTabFilters>>
+  SaveWorkFilters(kind: WorkKind, tab: WorkTabFilters): Promise<void>
   WorkDetail(kind: WorkKind, page: number, key: string): Promise<WorkDetail>
   ActOnWork(
     kind: WorkKind,
@@ -148,6 +252,14 @@ type API = {
     remark: string,
     confirmed: boolean,
   ): Promise<void>
+  InspectWorkBatch(kind: WorkKind, targets: WorkBatchTarget[]): Promise<WorkBatchEntry[]>
+  BatchActOnWork(
+    kind: WorkKind,
+    items: WorkBatchActionItem[],
+    action: 'approve' | 'reject',
+    remark: string,
+    confirmed: boolean,
+  ): Promise<WorkBatchResult>
   Query(tab: string, req: Query): Promise<Reply>
   Release(tab: string): Promise<void>
   StartExport(tab: string, id: string, req: ExportRequest): Promise<string>

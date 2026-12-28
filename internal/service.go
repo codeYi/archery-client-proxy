@@ -1,14 +1,14 @@
 package desktop
 
 import (
-	"archery-desktop/internal/model"
 	"context"
+
+	"archery-desktop/internal/model"
 )
 
-// service 把在线适配器与离线演示隔开。前端没有任意 HTTP、文件或数据库访问入口。
+// service 隔离 Archery 在线服务与离线演示。
 type service interface {
 	Login(context.Context, string, string) (model.Session, error)
-	Verify(context.Context, string) (model.Session, error)
 	Refresh(context.Context) (model.Session, error)
 	Logout(context.Context) error
 	Instances(context.Context) ([]string, error)

@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { editor, IDisposable } from 'monaco-editor'
 import { format as formatSql } from 'sql-formatter'
 import { api, type SQLCheck } from '../bridge'
-import { sqlStatement } from './sqlStatement'
+import { sqlChangeBatch, sqlStatement } from './sqlStatement'
 
 const props = defineProps<{
   modelValue: string
@@ -130,6 +130,17 @@ function statement(): string {
   )
 }
 
+function changeScript(): string {
+  const model = pane?.getModel()
+  const range = pane?.getSelection()
+  if (model && range) {
+    return sqlChangeBatch(model.getValue(), model.getValueInRange(range))
+  }
+  const area = fallback.value
+  if (!area) return sqlChangeBatch(props.modelValue)
+  return sqlChangeBatch(area.value, area.value.slice(area.selectionStart, area.selectionEnd))
+}
+
 function replace(text: string, wholeDocument = false) {
   const model = pane?.getModel()
   const range = wholeDocument ? model?.getFullModelRange() : pane?.getSelection()
@@ -227,7 +238,7 @@ onBeforeUnmount(() => {
   disposeEditor()
 })
 
-defineExpose({ statement, insert, focus, format, disposeTab })
+defineExpose({ statement, changeScript, insert, focus, format, disposeTab })
 </script>
 
 <template>

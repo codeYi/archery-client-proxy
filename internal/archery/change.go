@@ -254,8 +254,14 @@ func (c *Client) ReviewChange(ctx context.Context, req m.Change) (m.ChangeReview
 		if *row.Level == 1 {
 			r.Warnings = max(r.Warnings, 1)
 		}
-		if *row.Level > 0 && r.Advice == "" {
-			r.Advice = reviewAdvice(row.Message)
+		if *row.Level > 0 {
+			adv := reviewAdvice(row.Message)
+			if r.Advice == "" {
+				r.Advice = adv
+			}
+			if !slices.Contains(r.Advices, adv) {
+				r.Advices = append(r.Advices, adv)
+			}
 		}
 		r.Affected += row.Rows
 	}
@@ -297,7 +303,7 @@ func (c *Client) SubmitChange(ctx context.Context, req m.Change, review m.Change
 		ID json.RawMessage `json:"workflow_id"`
 	}
 	err = s.postJSON(ctx, "api/v1/workflow/", map[string]any{
-		"workflow":    map[string]any{"workflow_name": req.Title, "demand_url": req.DemandURL, "group_id": target.GroupID, "instance": target.InstanceID, "db_name": req.Database, "is_backup": true, "run_date_start": "", "run_date_end": ""},
+		"workflow":    map[string]any{"workflow_name": req.Title, "demand_url": req.DemandURL, "group_id": target.GroupID, "instance": target.InstanceID, "db_name": req.Database, "is_backup": !req.NoBackup, "run_date_start": "", "run_date_end": ""},
 		"sql_content": req.SQL,
 	}, &receipt)
 	if err != nil {

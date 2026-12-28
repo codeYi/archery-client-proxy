@@ -45,18 +45,23 @@ func (s *session) workPage(ctx context.Context, kind string, offset, limit int) 
 	var page struct {
 		Total *int `json:"total"`
 		Rows  []struct {
-			ID       json.RawMessage `json:"id"`
-			Name     string          `json:"workflow_name"`
-			Engineer string          `json:"engineer_display"`
-			Status   string          `json:"status"`
-			AuditID  json.RawMessage `json:"audit_id"`
-			Kind     int             `json:"workflow_type"`
-			Title    string          `json:"workflow_title"`
-			Owner    string          `json:"create_user_display"`
-			Stage    string          `json:"current_audit"`
-			Pending  *int            `json:"current_status"`
-			Group    string          `json:"group_name"`
-			Created  string          `json:"create_time"`
+			ID          json.RawMessage `json:"id"`
+			Name        string          `json:"workflow_name"`
+			Engineer    string          `json:"engineer_display"`
+			Status      string          `json:"status"`
+			SyntaxType  int             `json:"syntax_type"`
+			Instance    string          `json:"instance__instance_name"`
+			InstanceAlt string          `json:"instance_name"`
+			Database    string          `json:"db_name"`
+			Backup      any             `json:"is_backup"`
+			AuditID     json.RawMessage `json:"audit_id"`
+			Kind        int             `json:"workflow_type"`
+			Title       string          `json:"workflow_title"`
+			Owner       string          `json:"create_user_display"`
+			Stage       string          `json:"current_audit"`
+			Pending     *int            `json:"current_status"`
+			Group       string          `json:"group_name"`
+			Created     string          `json:"create_time"`
 		} `json:"rows"`
 	}
 	if json.Unmarshal(body, &page) != nil || page.Total == nil || page.Rows == nil || *page.Total < len(page.Rows) || len(page.Rows) > limit {
@@ -72,6 +77,19 @@ func (s *session) workPage(ctx context.Context, kind string, offset, limit int) 
 			if item.Status == "" {
 				item.Status = "未知状态"
 			}
+			switch r.SyntaxType {
+			case 1:
+				item.SQLType = "DDL"
+			case 2:
+				item.SQLType = "DML"
+			}
+			if r.Instance != "" {
+				item.Instance = r.Instance
+			} else {
+				item.Instance = r.InstanceAlt
+			}
+			item.Database = r.Database
+			item.Backup = parseBackupFlag(r.Backup)
 		} else {
 			if strconv.Itoa(r.Kind) != args.Get("workflow_type") || r.Pending == nil || *r.Pending != 0 {
 				return m.WorkPage{}, errProtocol
@@ -155,7 +173,7 @@ func (c *Client) WorkDetail(ctx context.Context, kind string, offset int, key st
 				}
 			}
 			if len(cols) == 10 {
-				d.Instance, d.Database, d.Backup = cols[1], cols[2], cols[6]
+				d.Instance, d.Database, d.Backup, d.SQLType = cols[1], cols[2], cols[6], cols[9]
 			}
 		}
 	}
@@ -205,6 +223,24 @@ func (s *session) accessScope(ctx context.Context, d *m.WorkDetail) error {
 }
 
 func nodeAttr(n *html.Node, key string) string { return attr(html.Token{Attr: n.Attr}, key) }
+
+func parseBackupFlag(v any) string {
+	switch b := v.(type) {
+	case bool:
+		if b {
+			return "是"
+		}
+		return "否"
+	case string:
+		switch strings.ToLower(strings.TrimSpace(b)) {
+		case "是", "true", "1", "yes":
+			return "是"
+		case "否", "false", "0", "no":
+			return "否"
+		}
+	}
+	return ""
+}
 
 func hasForm(doc *html.Node, route string, fields map[string]string) bool {
 	for n := range doc.Descendants() {

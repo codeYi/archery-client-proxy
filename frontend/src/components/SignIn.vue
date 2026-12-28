@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { version } from '../../package.json'
 import UpdateButton from './UpdateButton.vue'
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { useArcheryLogin } from '../stores/login'
 import {
   ArrowRight,
   Eye,
@@ -16,15 +17,36 @@ import {
 import { api, message, type Connection, type Session } from '../bridge'
 const props = defineProps<{ address: string; username: string; notice: string }>()
 const emit = defineEmits<{ connected: [c: Connection] }>()
-const address = ref(props.address),
-  name = ref(props.username),
-  pass = ref(''),
-  code = ref('')
+const form = useArcheryLogin(props.address, props.username)
+const { address, name, pass, show, readOnly, remember, matchesSaved, usingSaved } = form
+const code = ref('')
 const busy = ref(false),
   error = ref(props.notice),
-  otp = ref<Session>(),
-  show = ref(false),
-  readOnly = ref(false)
+  otp = ref<Session>()
+const storageError = ref('')
+const clearing = ref(false)
+async function restoreLogin() {
+  try {
+    await form.restore()
+    storageError.value = ''
+  } catch (e) {
+    storageError.value = message(e)
+  }
+}
+onMounted(restoreLogin)
+async function forgetLogin() {
+  if (busy.value || clearing.value) return
+  clearing.value = true
+  try {
+    await form.forget()
+    error.value = ''
+    storageError.value = ''
+  } catch (e) {
+    storageError.value = message(e)
+  } finally {
+    clearing.value = false
+  }
+}
 const method = ref<'totp' | 'sms'>('totp')
 const qr = ref('')
 const confirmBinding = ref(false)
@@ -65,7 +87,7 @@ async function requestCode() {
   }
 }
 async function login(demo = false) {
-  if (busy.value || (otp.value?.setupTOTP && !qr.value)) return
+  if (busy.value || clearing.value || (otp.value?.setupTOTP && !qr.value)) return
   busy.value = true
   error.value = ''
   try {
@@ -74,7 +96,7 @@ async function login(demo = false) {
       ? await api().Demo()
       : otp.value
         ? await api().VerifyOTP(method.value, code.value, confirmBinding.value)
-        : await api().Login(server, name.value.trim(), pass.value, readOnly.value)
+        : await form.submit()
     if (info.needOTP) {
       otp.value = info
       method.value = info.canSMS && !info.canTOTP ? 'sms' : 'totp'
@@ -215,7 +237,7 @@ async function back() {
             />
           </g>
         </svg>
-        <h1>MySQL 工作台</h1>
+        <h1>SQL 工作台</h1>
         <p>查询数据，提交 SQL 变更，处理审批。</p>
       </div>
       <div class="login-version">
@@ -232,7 +254,7 @@ async function back() {
           {{ resendSeconds ? '验证码已发送，请在 5 分钟内输入。' : '点击发送验证码，短信将发送到已绑定的手机。' }}
         </p>
         <p v-else>请输入身份验证器中的 6 位动态验证码。</p>
-        <fieldset :disabled="busy">
+        <fieldset :disabled="busy || clearing">
           <template v-if="!otp">
             <label
               >服务地址
@@ -261,10 +283,11 @@ async function back() {
                 <LockKeyhole /><input
                   v-model="pass"
                   :type="show ? 'text' : 'password'"
-                  placeholder="请输入密码"
+                  :placeholder="usingSaved ? '留空使用已保存的密码' : '请输入密码'"
                   autocomplete="off"
-                  required
+                  :required="!usingSaved"
                 /><button
+                  v-if="!usingSaved"
                   type="button"
                   class="icon"
                   :aria-label="show ? '隐藏密码' : '显示密码'"
@@ -273,6 +296,17 @@ async function back() {
                   <EyeOff v-if="show" /><Eye v-else />
                 </button></div
             ></label>
+            <div class="remember">
+              <span v-if="matchesSaved && remember">
+                <ShieldCheck />{{ pass ? '登录成功后更新本机密码' : '已在本机记住密码' }}
+              </span>
+              <label v-else class="check">
+                <input v-model="remember" type="checkbox" />在本机记住密码
+              </label>
+              <button v-if="matchesSaved" type="button" class="textbtn" @click="forgetLogin">
+                {{ clearing ? '清除中…' : '清除密码' }}
+              </button>
+            </div>
             <label class="check"
               ><input v-model="readOnly" type="checkbox" required />已确认查询实例使用只读账号，写入走变更工单</label
             >
@@ -316,6 +350,7 @@ async function back() {
               </label>
             </template>
           </template>
+          <div v-if="!otp && storageError" class="error" role="alert">{{ storageError }}</div>
           <div v-if="error" class="error" role="alert">{{ error }}</div>
           <button v-if="otp?.setupTOTP && !qr" type="button" class="primary loginbtn" @click="requestCode">
             {{ busy ? '获取中…' : '获取绑定二维码' }}
@@ -328,7 +363,13 @@ async function back() {
             <MonitorPlay v-if="!otp" />{{ otp ? '返回登录' : '进入离线演示' }}
           </button>
         </fieldset>
-        <div class="hint"><ShieldCheck />{{ qr ? '二维码仅供本人扫码，请勿转发' : '密码仅用于本次登录，不保存在设备上' }}</div>
+        <div class="hint">
+          <ShieldCheck />
+          <template v-if="qr">二维码仅供本人扫码，请勿转发</template>
+          <template v-else-if="otp">验证码仅用于本次登录</template>
+          <template v-else-if="remember">本机系统凭据库只保留最近一个账号的密码</template>
+          <template v-else>本次登录不保存密码</template>
+        </div>
       </form>
     </section>
   </main>
@@ -422,7 +463,7 @@ h1 {
   overflow: auto;
 }
 form {
-  width: min(385px, 85%);
+  width: min(385px, 95%);
 }
 h2 {
   font-weight: 680;
@@ -482,6 +523,28 @@ label {
   color: #53627b;
   font-weight: 400;
 }
+.remember,
+.remember span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #53627b;
+}
+.remember {
+  justify-content: space-between;
+  min-height: 26px;
+  margin: -7px 0 10px;
+}
+.remember .check {
+  margin: 0;
+  cursor: pointer;
+}
+.remember span svg {
+  color: var(--blue);
+}
+.remember .textbtn {
+  min-height: 26px;
+}
 input[type='checkbox'] {
   accent-color: #235cce;
   width: 15px;
@@ -508,5 +571,11 @@ input[type='checkbox'] {
 }
 .error {
   margin-bottom: 14px;
+}
+@media (max-height: 745px) {
+  .entry { padding: 14px 24px; }
+  form p { margin: 5px 0 16px; }
+  label { margin-bottom: 13px; }
+  .hint { margin-top: 14px; }
 }
 </style>

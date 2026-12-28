@@ -3,6 +3,8 @@ package desktop
 import (
 	"errors"
 	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 
 	m "archery-desktop/internal/model"
@@ -15,7 +17,9 @@ func (a *App) ChangeInstances(group string) ([]string, error) {
 	return call(a, func(c *connection) ([]string, error) { return c.api.ChangeInstances(c.ctx, group) })
 }
 func (a *App) ChangeDatabases(group, instance string) ([]string, error) {
-	return call(a, func(c *connection) ([]string, error) { return c.api.ChangeDatabases(c.ctx, group, instance) })
+	return call(a, func(c *connection) ([]string, error) {
+		return c.api.ChangeDatabases(c.ctx, group, instance)
+	})
 }
 
 type preparedChange struct {
@@ -25,7 +29,7 @@ type preparedChange struct {
 
 var errSubmitting = errors.New("已有工单操作正在处理")
 
-// 预检与提交绑定同一登录、完整表单和服务端目标编号。只有预检无错误才允许确认一次。
+// 预检与提交绑定同一登录、完整表单和服务端目标编号。只有本地语法与服务端预检均无错误才允许确认一次。
 func (a *App) ReviewChange(req m.Change) (m.ChangeReview, error) {
 	if !a.apply.TryLock() {
 		return m.ChangeReview{}, errSubmitting
@@ -42,19 +46,33 @@ func (a *App) ReviewChange(req m.Change) (m.ChangeReview, error) {
 				return m.ChangeReview{}, errors.New("请填写完整的 HTTP 或 HTTPS 需求链接")
 			}
 		}
-		if err := validateChange(req.SQL, req.Database); err != nil {
-			return m.ChangeReview{}, err
+		backup := "是"
+		if req.NoBackup {
+			backup = "否"
+		}
+		localAudit := auditChangeSQL(req.SQL, req.Database, req.Instance, backup, 0, nil)
+		if !localAudit.Valid {
+			return m.ChangeReview{Errors: 1, Audit: localAudit}, errors.New(localAudit.Error)
 		}
 		review, err := c.api.ReviewChange(c.ctx, req)
-		if err == nil && review.Errors == 0 {
+		if err != nil {
+			return review, err
+		}
+		advices := review.Advices
+		if len(advices) == 0 && review.Advice != "" {
+			advices = []string{review.Advice}
+		}
+		review.Audit = auditChangeSQL(req.SQL, req.Database, req.Instance, backup, review.Affected, advices)
+		if review.Errors == 0 && review.Audit.Valid {
 			c.prepared = &preparedChange{req, review}
 		}
-		return review, err
+		return review, nil
 	})
 }
+
 func (a *App) SubmitChange(req m.Change, confirmed bool) (string, error) {
 	if !confirmed {
-		return "", errors.New("请确认提交 SQL 变更工单")
+		return "", errors.New("请确认提交 SQL 上线工单")
 	}
 	if !a.apply.TryLock() {
 		return "", errSubmitting
@@ -63,7 +81,7 @@ func (a *App) SubmitChange(req m.Change, confirmed bool) (string, error) {
 	return call(a, func(c *connection) (string, error) {
 		p := c.prepared
 		c.prepared = nil
-		if p == nil || p.req != req {
+		if p == nil || p.req != req || !p.review.Audit.Valid {
 			return "", errors.New("工单信息已变化或预检已失效，请重新预检")
 		}
 		return c.api.SubmitChange(c.ctx, req, p.review)
@@ -91,12 +109,52 @@ func (a *App) WorkPage(kind string, page int, countsOnly bool) (m.WorkPage, erro
 	})
 }
 
+func enrichWorkDetail(kind string, d *m.WorkDetail) {
+	if kind == "access" {
+		return
+	}
+	d.Audit = auditChangeSQL(d.SQL, d.Database, d.Instance, d.Backup, 0, nil)
+	if d.SQLType == "" {
+		d.SQLType = d.Audit.SQLType
+	}
+	if d.Item.SQLType == "" {
+		d.Item.SQLType = d.SQLType
+	}
+}
+
+func normalizeWorkDetail(d m.WorkDetail) m.WorkDetail {
+	d.ConfirmedRisks = nil
+	if len(d.Audit.Tables) == 0 {
+		d.Audit.Tables = nil
+	}
+	if len(d.Audit.Operations) == 0 {
+		d.Audit.Operations = nil
+	}
+	if len(d.Audit.Risks) == 0 {
+		d.Audit.Risks = nil
+	}
+	return d
+}
+
+func allRisksAcknowledged(risks []m.SQLRisk, confirmed []string) bool {
+	for _, r := range risks {
+		if !slices.Contains(confirmed, r.ID) {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *App) WorkDetail(kind string, page int, key string) (m.WorkDetail, error) {
 	return call(a, func(c *connection) (m.WorkDetail, error) {
 		if !validWorkPage(kind, page) || key == "" {
 			return m.WorkDetail{}, errors.New("工单参数错误")
 		}
-		return c.api.WorkDetail(c.ctx, kind, page*m.WorkPageSize, key)
+		d, err := c.api.WorkDetail(c.ctx, kind, page*m.WorkPageSize, key)
+		if err == nil {
+			enrichWorkDetail(kind, &d)
+		}
+		return d, err
 	})
 }
 
@@ -117,15 +175,31 @@ func (a *App) ActOnWork(kind string, page int, shown m.WorkDetail, action, remar
 		if err != nil {
 			return false, err
 		}
-		if d != shown {
+		enrichWorkDetail(kind, &d)
+		if !reflect.DeepEqual(normalizeWorkDetail(d), normalizeWorkDetail(shown)) {
 			return false, errors.New("工单内容、审批节点或权限已变化，请刷新并重新核对")
 		}
 		switch action {
 		case "execute":
-			if !d.CanExecute || kind != "changes" {
-				return false, errors.New("工单未通过审批或当前账号无执行权限")
+			if !d.CanExecute || kind != "changes" || d.Item.Status != "待执行" {
+				return false, errors.New("工单未通过终审或当前账号无执行权限")
 			}
-		case "approve", "reject":
+			if !d.Audit.Valid {
+				return false, errors.New("SQL 语法或范围校验未通过，强门禁已拦截执行")
+			}
+		case "approve":
+			if !d.CanReview || kind == "changes" {
+				return false, errors.New("当前账号不可审批该工单")
+			}
+			if kind == "sql" {
+				if !d.Audit.Valid {
+					return false, errors.New("SQL 语法或范围校验未通过，强门禁已拦截审批，请驳回修改")
+				}
+				if !allRisksAcknowledged(d.Audit.Risks, shown.ConfirmedRisks) {
+					return false, errors.New("请逐项勾选确认全部 SQL 风险提醒后再审批通过")
+				}
+			}
+		case "reject":
 			if !d.CanReview || kind == "changes" {
 				return false, errors.New("当前账号不可审批该工单")
 			}

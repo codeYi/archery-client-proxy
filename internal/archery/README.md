@@ -6,7 +6,7 @@
 
 - `New` 接收 HTTPS 站点地址，可以包含反向代理路径前缀。只在回环地址允许 HTTP。使用系统信任链、TLS 1.2 或更新版本，不跟随任何 HTTP 重定向。
 - `GET /login/` 识别官方登录表单，接收 `csrftoken`。后续表单使用网站 Cookie、`X-CSRFToken`、同源 `Origin` 和 `Referer`。Go 端按次登录创建独立的内存 CookieJar。
-- `POST /authenticate/` 提交 `username` 和 `password`。`status=3` 表示账号锁定。`status=0` 且 `data` 为空时继续检查登录会话，有临时会话标识时才进入两步验证。密码、会话和动态口令不落盘。
+- `POST /authenticate/` 提交 `username` 和 `password`。`status=3` 表示账号锁定。`status=0` 且 `data` 为空时继续检查登录会话，有临时会话标识时才进入两步验证。HTTP 客户端只在内存中处理认证。桌面端开启“在本机记住密码”时，在全部验证通过后将登录凭据保存在系统凭据库中。会话和动态口令不落盘。
 - `GET /login/2fa/` 识别身份验证器、首次配置和已绑定手机的短信验证。用户主动请求二维码或短信后发送 `POST /api/v1/user/2fa/`。首次配置只从同源 `user/qrcode/{key}/` 获取和校验 PNG。
 - `POST /api/v1/user/2fa/verify/` 验证六位口令。首次配置需用户确认，验证通过后再调用 `POST /api/v1/user/2fa/save/`。临时会话不能调用业务方法。
 - 登录确认、会话刷新及导出前的身份复核读取 `GET /sqlquery/`。用查询页控件或 `display_data` 识别页面，不执行脚本，不再解析旧版 `showExport` 标记。复用同一响应中的[顶栏问候](https://github.com/hhyo/Archery/blob/v1.12.0/common/templates/base.html#L41-L45)读取当前用户显示名。显示名只用于展示和水印，不改变登录账号、凭据和授权归属。

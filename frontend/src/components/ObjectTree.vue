@@ -15,11 +15,15 @@ import {
   TableProperties,
   Columns3,
   KeyRound,
+  FileUp,
   CircleHelp,
 } from '@lucide/vue'
 import { quote, type useCatalog } from '../stores/catalog'
 import type { Tab } from '../stores/tabs'
-const props = defineProps<{ catalog: ReturnType<typeof useCatalog>; tab: Tab }>()
+const props = defineProps<{
+  catalog: ReturnType<typeof useCatalog>
+  tab: Tab
+}>()
 const emit = defineEmits<{
   reload: []
   preferences: []
@@ -30,6 +34,7 @@ const emit = defineEmits<{
   info: [t: string, db: string]
   insert: [text: string]
   apply: []
+  deploy: []
 }>()
 const { instance, instances, tree, list, tablesOnly, open, expand, busy, refreshing, filter } =
   props.catalog
@@ -258,7 +263,10 @@ function countTitle(db: (typeof tree.value)[number]) {
         </template>
       </div>
     </div>
-    <button class="access-link" @click="emit('apply')"><KeyRound />申请查询权限<ChevronRight /></button>
+    <div class="side-footer">
+      <button class="access-link" @click="emit('deploy')"><FileUp />SQL 上线申请<ChevronRight /></button>
+      <button class="access-link" @click="emit('apply')"><KeyRound />申请查询权限<ChevronRight /></button>
+    </div>
   </aside>
 </template>
 
@@ -405,5 +413,12 @@ function countTitle(db: (typeof tree.value)[number]) {
 }
 .empty {
   flex-direction: column;
+}
+.side-footer {
+  display: flex;
+  flex-direction: column;
+}
+.side-footer .access-link {
+  height: 40px;
 }
 </style>

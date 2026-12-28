@@ -3,6 +3,7 @@ package demo
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	m "archery-desktop/internal/model"
@@ -28,8 +29,23 @@ func (c *Client) ReviewChange(ctx context.Context, req m.Change) (m.ChangeReview
 	return m.ChangeReview{Flow: "数据分析组（演示）"}, nil
 }
 func sampleChange(id string, r m.Change) m.WorkDetail {
-	return m.WorkDetail{Item: m.WorkItem{Key: id, Title: r.Title, Group: r.Group, Owner: "demo", Created: time.Now().Format(time.DateTime), Status: "待审批"},
-		ID: id, Instance: r.Instance, Database: r.Database, SQL: r.SQL, Flow: "数据分析组（演示）", Backup: "是", CanReview: true}
+	backup := "是"
+	if r.NoBackup {
+		backup = "否"
+	}
+	sqlType := "DML"
+	upper := strings.ToUpper(strings.TrimSpace(r.SQL))
+	if strings.HasPrefix(upper, "CREATE") || strings.HasPrefix(upper, "ALTER") || strings.HasPrefix(upper, "DROP") || strings.HasPrefix(upper, "TRUNCATE") || strings.HasPrefix(upper, "RENAME") {
+		sqlType = "DDL"
+	}
+	return m.WorkDetail{
+		Item: m.WorkItem{
+			Key: id, Title: r.Title, Group: r.Group, Owner: "demo", Created: time.Now().Format(time.DateTime),
+			Status: "待审批", SQLType: sqlType, Instance: r.Instance, Database: r.Database, Backup: backup,
+		},
+		ID: id, Instance: r.Instance, Database: r.Database, SQL: r.SQL, SQLType: sqlType,
+		Flow: "数据分析组（演示）", Backup: backup, CanReview: true,
+	}
 }
 func (c *Client) SubmitChange(ctx context.Context, req m.Change, _ m.ChangeReview) (string, error) {
 	c.mu.Lock()

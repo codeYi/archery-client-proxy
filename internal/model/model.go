@@ -12,6 +12,7 @@ var (
 )
 
 type Session struct {
+	LoginWarning   string `json:"loginWarning,omitempty"`
 	DisplayName    string `json:"displayName,omitempty"`
 	WatermarkUser  string `json:"watermarkUser,omitempty"`
 	User           string `json:"user"`
