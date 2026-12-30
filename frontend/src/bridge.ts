@@ -212,7 +212,35 @@ export type UpdateProgress = {
   downloaded: number
   speed: number
 }
+export type MCPScope = {
+  instance: string
+  database: string
+  environment: string
+  tables: string[]
+  note: string
+}
+export type MCPSettings = {
+  scopes: MCPScope[]
+  pairMinutes: number
+  idleMinutes: number
+  maxClients: number
+  maxRows: number
+  allowDetails: boolean
+  rules: string
+}
+export type MCPState = {
+  enabled: boolean
+  settings: MCPSettings
+  config: string
+  clients: { id: string; code: string; fingerprint: string; paired: boolean; expires: string }[]
+  logs: { time: string; tool: string; status: string; instance: string; database: string }[]
+}
+export type MCPAction = 'allow' | 'trust' | 'deny' | 'disconnect'
 type API = {
+  MCPStatus(): Promise<MCPState>
+  SaveMCPSettings(settings: MCPSettings): Promise<MCPState>
+  SetMCPEnabled(enabled: boolean): Promise<MCPState>
+  DecideMCPClient(id: string, action: MCPAction): Promise<MCPState>
   UpdateSettings(): Promise<UpdateSettings>
   CheckUpdate(repository: string): Promise<UpdateResult>
   DownloadUpdate(tag: string): Promise<string>

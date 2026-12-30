@@ -2,6 +2,7 @@
 import { shallowRef, ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import {
   Terminal,
+  Plug,
   Bell,
   FilePenLine,
   ClipboardList,
@@ -44,6 +45,8 @@ import { applicationSource, useTabs, type Tab, type ApplicationSource } from '..
 import ChangeDialog from './ChangeDialog.vue'
 import WorkPanel from './WorkPanel.vue'
 import { useApprovals } from '../stores/approvals'
+import { useMCP } from '../stores/mcp'
+import MCPDialog from './MCPDialog.vue'
 import QueryEditor from './QueryEditor.vue'
 import DeveloperMode from './DeveloperMode.vue'
 import UpdateButton from './UpdateButton.vue'
@@ -124,11 +127,14 @@ const panel = ref<
   | 'export'
   | 'csv'
   | 'tasks'
+  | 'mcp'
   | 'logout'
   | 'clear'
   | 'remove'
 >('')
 const { counts, total: pendingCount, error: approvalError, refresh: refreshApprovals } = useApprovals()
+const mcp = useMCP(() => panel.value === 'mcp')
+const { pending: mcpPending, enabled: mcpEnabled } = mcp
 const workStart = ref<WorkKind>('sql')
 const submitted = ref('')
 const changeSource = shallowRef<Pick<Query, 'instance' | 'database' | 'sql'>>()
@@ -571,7 +577,7 @@ function key(e: KeyboardEvent) {
   if (e.key === 'Escape' && !saving.value && !leaving.value) {
     if (closeTarget.value) closing.cancel()
     else if (toSave.value) toSave.value = undefined
-    else if (!['access', 'change', 'export', 'csv', 'preferences', 'work'].includes(panel.value))
+    else if (!['access', 'change', 'export', 'csv', 'preferences', 'work', 'mcp'].includes(panel.value))
       panel.value = ''
     else return
   }
@@ -605,6 +611,13 @@ onBeforeUnmount(() => {
         <button @click="access('records')"><ShieldCheck />查询权限</button>
         <button @click="panel = 'tasks'">
           <ListChecks />导出任务<span v-if="active" class="badge">{{ active }}</span>
+        </button>
+        <button
+          :title="mcpPending ? mcpPending + ' 个连接待配对' : mcpEnabled ? '服务运行中' : '管理本机 MCP 服务'"
+          @click="panel = 'mcp'"
+        >
+          <Plug :class="{ online: mcpEnabled }" />MCP 服务
+          <span v-if="mcpPending" class="badge" aria-live="polite">{{ mcpPending }}</span>
         </button>
       </nav>
       <div class="grow"></div>
@@ -950,6 +963,15 @@ onBeforeUnmount(() => {
       :base="tab.table || csvQuery.database"
       @close="closeExport"
       @queued="queued"
+    />
+    <MCPDialog
+      v-if="panel === 'mcp'"
+      :service="mcp"
+      :demo="connection.demo"
+      :instance="instance"
+      :database="tab.instance === instance ? tab.database : ''"
+      :watermark-user="watermark ? watermarkUser : ''"
+      @close="panel = ''"
     />
     <ExportTasks
       v-if="panel === 'tasks'"

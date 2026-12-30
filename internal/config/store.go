@@ -1,4 +1,4 @@
-// Package config 只持久化主动收藏的 SQL、数据库显示偏好、审批筛选偏好和水印开关。密码、会话和查询结果均不写入配置。
+// Package config 只持久化主动收藏的 SQL、数据库显示偏好、审批筛选偏好、MCP 设置和水印开关。密码、会话和查询结果均不写入配置。
 package config
 
 import (
@@ -45,7 +45,7 @@ func (s *Store) codec(create bool) (cipher.AEAD, error) {
 	secret, err := keyring.Get(service, s.profile)
 	if errors.Is(err, keyring.ErrNotFound) && create {
 		// 仅允许全新配置创建密钥。缺少已有文件的密钥时，不可因创建另一文件替换它。
-		for _, path := range []string{s.file(), s.databasesFile(), s.watermarkFile(), s.workFiltersFile()} {
+		for _, path := range []string{s.file(), s.databasesFile(), s.watermarkFile(), s.workFiltersFile(), s.mcpFile()} {
 			if _, e := os.Stat(path); !errors.Is(e, os.ErrNotExist) {
 				return nil, errStorage
 			}

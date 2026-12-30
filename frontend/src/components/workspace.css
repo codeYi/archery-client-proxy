@@ -675,3 +675,13 @@
     display: none;
   }
 }
+
+.top nav .online {
+  color: #157968;
+}
+@media (max-width: 1080px) {
+  .top .server-name,
+  .brand span {
+    display: none;
+  }
+}

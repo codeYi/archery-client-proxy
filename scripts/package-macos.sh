@@ -43,17 +43,6 @@ mkdir -p "$bin"
 go run github.com/wailsapp/wails/v2/cmd/wails@v2.17.4 build \
   -platform darwin/universal -f -trimpath -nosyncgomod
 [[ -x "$app/Contents/MacOS/$exe" ]] || die "未生成预期的应用包。"
-# 分别校验两种架构，兼容只接受一个架构参数的 lipo。
-xcrun lipo "$app/Contents/MacOS/$exe" -verify_arch arm64
-xcrun lipo "$app/Contents/MacOS/$exe" -verify_arch x86_64
-if [[ "$mode" == local ]]; then
-  codesign --force --sign - --timestamp=none "$app"
-else
-  codesign --force --sign "$MACOS_SIGN_IDENTITY" --options runtime --timestamp "$app"
-fi
-codesign --verify --strict --verbose=2 "$app"
-
-# 在独立目录装配镜像，避免将其他构建结果或本地配置一并分发。
 tmp="$(mktemp -d "$bin/.dmg-build.XXXXXXXX")"
 cleanup() {
   if [[ "$tmp" == "$bin"/.dmg-build.* && -d "$tmp" ]]; then
@@ -61,6 +50,31 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+
+# 助手只处理本机 stdio / IPC，不链接桌面 UI。先合并并签名内层，再签整个应用。
+version="$(node -p 'require("./wails.json").info.productVersion')"
+helper="$app/Contents/MacOS/archery-mcp"
+for arch in arm64 amd64; do
+  CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=$version" \
+    -o "$tmp/mcp-$arch" ./cmd/archery-mcp
+done
+xcrun lipo -create "$tmp/mcp-arm64" "$tmp/mcp-amd64" -output "$helper"
+xcrun lipo "$helper" -verify_arch arm64
+xcrun lipo "$helper" -verify_arch x86_64
+# 分别校验两种架构，兼容只接受一个架构参数的 lipo。
+xcrun lipo "$app/Contents/MacOS/$exe" -verify_arch arm64
+xcrun lipo "$app/Contents/MacOS/$exe" -verify_arch x86_64
+if [[ "$mode" == local ]]; then
+  codesign --force --sign - --timestamp=none "$helper"
+  codesign --force --sign - --timestamp=none "$app"
+else
+  codesign --force --sign "$MACOS_SIGN_IDENTITY" --options runtime --timestamp "$helper"
+  codesign --force --sign "$MACOS_SIGN_IDENTITY" --options runtime --timestamp "$app"
+fi
+codesign --verify --strict --verbose=2 "$helper"
+codesign --verify --strict --verbose=2 "$app"
+
+# 在独立目录装配镜像，避免将其他构建结果或本地配置一并分发。
 mkdir "$tmp/volume"
 ditto "$app" "$tmp/volume/$name.app"
 ln -s /Applications "$tmp/volume/Applications"
