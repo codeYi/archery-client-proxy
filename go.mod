@@ -5,6 +5,7 @@ go 1.26.0
 toolchain go1.26.4
 
 require (
+	github.com/Microsoft/go-winio v0.6.2
 	github.com/pingcap/tidb/pkg/parser v0.0.0-20250529032646-f43a13324440
 	github.com/wailsapp/wails/v2 v2.17.4
 	github.com/xuri/excelize/v2 v2.9.1

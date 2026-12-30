@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"embed"
+	"fmt"
+	"os"
 
 	desktop "archery-desktop/internal"
+	"archery-desktop/internal/mcpcli"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -22,6 +25,14 @@ func main() {
 	app := desktop.New()
 	if err := desktop.ConfigureBuild(app, buildConfig); err != nil {
 		println("版本配置错误", err.Error())
+		return
+	}
+	// Windows 便携版复用同一可执行文件。启动 stdio 时不创建窗口或获取桌面单实例锁。
+	if len(os.Args) > 1 && os.Args[1] == "--mcp-stdio" {
+		if err := mcpcli.Run(app.UpdateSettings().Version, os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	}
 	err := wails.Run(&options.App{

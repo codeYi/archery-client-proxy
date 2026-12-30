@@ -17,6 +17,7 @@ import (
 )
 
 type connection struct {
+	mcp           mcpService
 	prepared      *preparedChange
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -218,6 +219,9 @@ func (a *App) Logout() error {
 	if c == nil {
 		return nil
 	}
+	c.mcp.mu.Lock()
+	c.mcp.stop()
+	c.mcp.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	return c.api.Logout(ctx)
